@@ -11,6 +11,7 @@ import {
   MapPin,
   CheckCircle2,
   Trash2,
+  Lock,
 } from 'lucide-react';
 
 export default function PassportPage() {
@@ -22,7 +23,9 @@ export default function PassportPage() {
     setLoading(true);
     let saved = JSON.parse(localStorage.getItem('fitco_passport') || '[]');
 
-    const { data: { session } } = await supabase.auth.getSession();
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
 
     if (session?.user) {
       setUserId(session.user.id);
@@ -33,7 +36,6 @@ export default function PassportPage() {
         .single();
 
       if (profile && Array.isArray(profile.passport)) {
-        // Combina los sellos de la nube con los locales si había alguno pendiente
         const merged = Array.from(new Set([...profile.passport, ...saved]));
         saved = merged;
         localStorage.setItem('fitco_passport', JSON.stringify(saved));
@@ -45,6 +47,8 @@ export default function PassportPage() {
             .eq('id', session.user.id);
         }
       }
+    } else {
+      setUserId(null);
     }
 
     if (saved.length === 0) {
@@ -98,6 +102,31 @@ export default function PassportPage() {
         </h1>
       </header>
 
+      {/* Banner de comunidad si no hay sesión */}
+      {!loading && !userId && (
+        <div className="bg-white rounded-2xl p-4 mb-5 border border-navy/10 shadow-sm flex items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-full bg-navy/10 text-navy flex items-center justify-center shrink-0 mt-0.5">
+              <Lock className="w-3.5 h-3.5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-navy">
+                Activa tu Pasaporte Orza
+              </p>
+              <p className="text-[11px] text-navy/65 leading-snug mt-0.5">
+                Inicia sesión o crea tu cuenta gratis para sellar estudios y guardar tu progreso.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/perfil?redirect=/passport"
+            className="px-3.5 py-2 rounded-xl bg-navy text-cream text-[11px] font-semibold shrink-0 hover:opacity-95 transition"
+          >
+            Entrar
+          </Link>
+        </div>
+      )}
+
       {/* Tarjeta de Progreso */}
       <div className="bg-navy text-cream rounded-2xl p-5 mb-6 shadow-sm">
         <div className="flex items-end justify-between mb-3">
@@ -132,13 +161,15 @@ export default function PassportPage() {
             Aún no tienes sellos en tu Passport
           </p>
           <p className="text-xs text-navy/60 mb-5">
-            Entra a cualquier estudio que ya hayas visitado y toca &quot;Sellar Passport&quot;.
+            {userId
+              ? 'Entra a cualquier estudio que ya hayas visitado y toca "Sellar Passport".'
+              : 'Crea tu cuenta gratis y entra a cualquier estudio que hayas visitado para sellarlo.'}
           </p>
           <Link
-            href="/"
+            href={userId ? '/' : '/perfil?redirect=/passport'}
             className="inline-block px-5 py-2.5 rounded-full bg-navy text-cream text-xs font-semibold"
           >
-            Explorar estudios
+            {userId ? 'Explorar estudios' : 'Registrarse / Iniciar sesión'}
           </Link>
         </div>
       ) : (
