@@ -13,6 +13,7 @@ import {
   MapPin,
   Share2,
   Loader2,
+  Lock,
 } from 'lucide-react';
 
 function getFallbackImage(name = '', disciplines = [], classes = []) {
@@ -228,6 +229,7 @@ export default function Top4Page() {
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState(null);
   const [sharing, setSharing] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
 
   async function loadTop4() {
     setLoading(true);
@@ -257,6 +259,8 @@ export default function Top4Page() {
             .eq('id', session.user.id);
         }
       }
+    } else {
+      setUserId(null);
     }
 
     if (saved.length === 0) {
@@ -294,6 +298,12 @@ export default function Top4Page() {
 
   async function handleShareStory() {
     if (studios.length === 0 || sharing) return;
+
+    if (!userId) {
+      setShowAuthModal(true);
+      return;
+    }
+
     setSharing(true);
     try {
       const blob = await generateTop4StoryBlob(studios);
@@ -433,17 +443,70 @@ export default function Top4Page() {
                   </>
                 ) : (
                   <>
-                    <Share2 className="w-4 h-4" />
+                    {!userId ? (
+                      <Lock className="w-4 h-4" />
+                    ) : (
+                      <Share2 className="w-4 h-4" />
+                    )}
                     Compartir en Stories ✦
                   </>
                 )}
               </button>
               <p className="text-[11px] text-center text-navy/50 mt-2">
-                Formato vertical 9:16 listo para Instagram Stories
+                {userId
+                  ? 'Formato vertical 9:16 listo para Instagram Stories'
+                  : 'Crea tu cuenta o inicia sesión para compartir tu tarjeta en Stories'}
               </p>
             </div>
           )}
         </>
+      )}
+
+      {/* Modal de Registro / Inicio de Sesión */}
+      {showAuthModal && (
+        <div className="fixed inset-0 z-50 bg-navy/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-4">
+          <div className="bg-cream w-full max-w-sm rounded-3xl p-6 shadow-xl border border-navy/10">
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div className="w-10 h-10 rounded-full bg-navy/10 text-navy flex items-center justify-center shrink-0">
+                <Lock className="w-4 h-4" />
+              </div>
+              <button
+                onClick={() => setShowAuthModal(false)}
+                className="p-1.5 rounded-full bg-navy/5 text-navy hover:bg-navy/10 transition"
+                aria-label="Cerrar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <h2
+              className="text-2xl font-semibold text-navy leading-tight"
+              style={{ fontFamily: 'var(--font-serif), serif' }}
+            >
+              Regístrate para compartir tu Top 4
+            </h2>
+            <p className="text-xs text-navy/70 mt-2 leading-relaxed">
+              Crea tu cuenta gratis o inicia sesión para generar tu tarjeta de
+              Instagram Stories y guardar tu Top 4 y Pasaporte en todos tus
+              dispositivos. Tu selección actual ya está guardada.
+            </p>
+
+            <div className="mt-5 flex flex-col gap-2.5">
+              <Link
+                href="/perfil"
+                className="w-full py-3 px-4 rounded-xl bg-navy text-cream text-xs font-semibold text-center hover:opacity-95 transition"
+              >
+                Registrarse / Iniciar sesión
+              </Link>
+              <button
+                onClick={() => setShowAuthModal(false)}
+                className="w-full py-2.5 px-4 rounded-xl bg-white border border-navy/15 text-navy text-xs font-medium hover:bg-navy/5 transition"
+              >
+                Seguir editando mi Top 4
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Barra de Navegación Móvil */}
