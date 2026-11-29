@@ -63,7 +63,7 @@ function StudioLogo({ studio }) {
   const [imgError, setImgError] = useState(false);
   const logoSrc = studio.logo_url || getAutoLogoUrl(studio.website_url);
 
-  const initials = (studio.name || 'FC')
+  const initials = (studio.name || 'OZ')
     .trim()
     .split(/\s+/)
     .map((w) => w[0])
@@ -231,7 +231,7 @@ export default function StudioDetail() {
     const { error } = await supabase.from('reviews').insert({
       studio_id: studio.id,
       rating,
-      author_name: authorName.trim() || 'Miembro Fitco',
+      author_name: authorName.trim() || 'Miembro Orza',
       coach_name: coachName.trim() || null,
       comment: comment.trim(),
     });
@@ -276,10 +276,10 @@ export default function StudioDetail() {
   const hasTotalPass = studio.totalpass_tier && studio.totalpass_tier !== 'No';
   const hasFitpass = Boolean(studio.fitpass_accepted);
 
-  const claimMailto = `mailto:hola@fitcoclub.com?subject=${encodeURIComponent(
+  const claimMailto = `mailto:hola@orzaguide.com?subject=${encodeURIComponent(
     `Reclamar perfil: ${studio.name}`
   )}&body=${encodeURIComponent(
-    `Hola equipo de Fitco Club,\n\nSoy parte del equipo de ${studio.name} (${studio.zone}) y me gustaría reclamar nuestro perfil para actualizar el logo, fotos e información de membresías.\n\n¡Gracias!`
+    `Hola equipo de Orza,\n\nSoy parte del equipo de ${studio.name} (${studio.zone}) y me gustaría reclamar nuestro perfil para actualizar el logo, fotos e información de membresías.\n\n¡Gracias!`
   )}`;
 
   return (
@@ -642,7 +642,7 @@ export default function StudioDetail() {
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-navy">
-                      {rev.author_name || 'Miembro Fitco'}
+                      {rev.author_name || 'Miembro Orza'}
                     </span>
                     <span className="flex items-center gap-1 text-xs font-bold text-navy">
                       <Star className="w-3 h-3 fill-coral text-coral" />
