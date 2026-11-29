@@ -81,7 +81,7 @@ function StudioLogo({ studio }) {
   const [imgError, setImgError] = useState(false);
   const logoSrc = studio.logo_url || getAutoLogoUrl(studio.website_url);
 
-  const initials = (studio.name || 'FC')
+  const initials = (studio.name || 'OZ')
     .trim()
     .split(/\s+/)
     .map((w) => w[0])
@@ -242,12 +242,12 @@ export default function Home() {
     <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-24">
       {/* Header Editorial */}
       <header className="flex items-center justify-between mb-5">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           {/* Emblema / Logo */}
           <img
             src="/orza-logo.png"
             alt="Orza"
-            className="w-12 h-12 object-contain shrink-0 mix-blend-multiply brightness-105 contrast-110"
+            className="w-12 h-12 object-contain shrink-0 mix-blend-multiply grayscale contrast-200 brightness-75"
           />
           <div>
             <h1
