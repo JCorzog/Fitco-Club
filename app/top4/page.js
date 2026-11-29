@@ -40,7 +40,6 @@ function getFallbackImage(name = '', disciplines = [], classes = []) {
 function loadImage(src) {
   return new Promise((resolve) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
     img.src = src;
@@ -208,8 +207,8 @@ async function generateTop4StoryBlob(studios) {
   ctx.font = '500 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.fillText('DESCUBRE Y SACA TU PASAPORTE EN', width / 2, 1545);
 
-  ctx.font = '700 58px Georgia, "Times New Roman", serif';
-  ctx.fillText('orza', width / 2, 1620);
+  ctx.font = '700 52px Georgia, "Times New Roman", serif';
+  ctx.fillText('orzaguide.com', width / 2, 1620);
 
   ctx.font = '500 26px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.fillStyle = 'rgba(16, 33, 50, 0.85)';
