@@ -242,38 +242,26 @@ export default function Home() {
     <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-24">
       {/* Header Editorial */}
       <header className="flex items-center justify-between gap-3 mb-5">
-        <div className="flex items-center gap-3.5 min-w-0">
+        <div className="flex items-center gap-3 min-w-0">
+          {/* Emblema / Logo en tono azul tinta */}
           <img
             src="/orza-logo.png"
             alt="Orza · The Fitness Guide"
-            className="w-12 h-12 object-contain shrink-0"
+            className="w-12 h-12 object-contain shrink-0 grayscale contrast-200 brightness-50 opacity-95"
           />
           <div className="min-w-0">
             <h1
-              className="text-[34px] font-semibold tracking-tight leading-none truncate"
-              style={{
-                fontFamily: 'var(--font-serif), serif',
-                color: '#465C71',
-              }}
+              className="text-3xl font-semibold tracking-tight text-navy leading-none truncate"
+              style={{ fontFamily: 'var(--font-serif), serif' }}
             >
               Orza
             </h1>
-            <p
-              className="text-[10px] uppercase tracking-[0.22em] mt-1.5 truncate font-medium"
-              style={{ color: '#5B7083' }}
-            >
+            <p className="text-[10px] uppercase tracking-[0.2em] text-navy/55 mt-1 truncate">
               The Fitness Guide
             </p>
           </div>
         </div>
-
-        <span
-          className="text-[11px] font-medium px-3 py-1 rounded-full shrink-0 whitespace-nowrap"
-          style={{
-            backgroundColor: 'rgba(91, 112, 131, 0.10)',
-            color: '#465C71',
-          }}
-        >
+        <span className="text-[11px] font-medium px-3 py-1 rounded-full bg-navy/5 text-navy shrink-0 whitespace-nowrap">
           {filtered.length} estudios
         </span>
       </header>
