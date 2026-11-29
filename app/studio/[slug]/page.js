@@ -23,6 +23,8 @@ import {
   BookOpen,
   Trophy,
   Mail,
+  Lock,
+  X,
 } from 'lucide-react';
 
 function getFallbackImage(name = '', disciplines = [], classes = []) {
@@ -98,6 +100,9 @@ export default function StudioDetail() {
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState(null);
 
+  // Modal de registro / login para acciones de comunidad
+  const [authPrompt, setAuthPrompt] = useState(null); // null | 'passport' | 'review'
+
   // Estado de Passport y Top 4
   const [inPassport, setInPassport] = useState(false);
   const [inTop4, setInTop4] = useState(false);
@@ -123,17 +128,22 @@ export default function StudioDetail() {
       let savedPassport = JSON.parse(localStorage.getItem('fitco_passport') || '[]');
       let savedTop4 = JSON.parse(localStorage.getItem('fitco_top4') || '[]');
 
-      const { data: { session } } = await supabase.auth.getSession();
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
 
       if (session?.user) {
         setUserId(session.user.id);
         const { data: profile } = await supabase
           .from('profiles')
-          .select('passport, top4')
+          .select('passport, top4, name')
           .eq('id', session.user.id)
           .single();
 
         if (profile) {
+          if (profile.name && !authorName) {
+            setAuthorName(profile.name);
+          }
           if (Array.isArray(profile.passport)) {
             savedPassport = Array.from(new Set([...profile.passport, ...savedPassport]));
             localStorage.setItem('fitco_passport', JSON.stringify(savedPassport));
@@ -143,6 +153,8 @@ export default function StudioDetail() {
             localStorage.setItem('fitco_top4', JSON.stringify(savedTop4));
           }
         }
+      } else {
+        setUserId(null);
       }
 
       setInPassport(savedPassport.includes(studioData.id));
@@ -165,6 +177,12 @@ export default function StudioDetail() {
 
   async function togglePassport() {
     if (!studio) return;
+
+    if (!userId) {
+      setAuthPrompt('passport');
+      return;
+    }
+
     const saved = JSON.parse(localStorage.getItem('fitco_passport') || '[]');
     const updated = saved.includes(studio.id)
       ? saved.filter((id) => id !== studio.id)
@@ -173,12 +191,10 @@ export default function StudioDetail() {
     localStorage.setItem('fitco_passport', JSON.stringify(updated));
     setInPassport(!inPassport);
 
-    if (userId) {
-      await supabase
-        .from('profiles')
-        .update({ passport: updated })
-        .eq('id', userId);
-    }
+    await supabase
+      .from('profiles')
+      .update({ passport: updated })
+      .eq('id', userId);
   }
 
   async function toggleTop4() {
@@ -191,7 +207,9 @@ export default function StudioDetail() {
       setInTop4(false);
     } else {
       if (saved.length >= 4) {
-        alert('Tu Top 4 ya está lleno. Quita un estudio en la pestaña Top 4 para agregar este.');
+        alert(
+          'Tu Top 4 ya está lleno. Quita un estudio en la pestaña Top 4 para agregar este.'
+        );
         return;
       }
       updated = [...saved, studio.id];
@@ -208,15 +226,28 @@ export default function StudioDetail() {
     }
   }
 
+  function handleOpenReviewForm() {
+    if (!userId) {
+      setAuthPrompt('review');
+      return;
+    }
+    setShowForm(!showForm);
+  }
+
   async function handleSubmitReview(e) {
     e.preventDefault();
     if (!comment.trim() || !studio) return;
+
+    if (!userId) {
+      setAuthPrompt('review');
+      return;
+    }
 
     const BAD_WORDS = [
       'puto', 'puta', 'pendejo', 'pendeja', 'verga', 'chingar', 'chingada',
       'cabron', 'cabrón', 'culero', 'culera', 'mierda', 'estupido', 'estúpido',
       'idiota', 'imbecil', 'imbécil', 'mamada', 'jodido', 'jodida', 'ojete',
-      'zorra', 'perra', 'maricon', 'maricón', 'pinche'
+      'zorra', 'perra', 'maricon', 'maricón', 'pinche',
     ];
     const fullText = `${authorName} ${coachName} ${comment}`.toLowerCase();
     const hasBadWord = BAD_WORDS.some((word) =>
@@ -230,6 +261,7 @@ export default function StudioDetail() {
     setSubmitting(true);
     const { error } = await supabase.from('reviews').insert({
       studio_id: studio.id,
+      user_id: userId,
       rating,
       author_name: authorName.trim() || 'Miembro Orza',
       coach_name: coachName.trim() || null,
@@ -239,7 +271,6 @@ export default function StudioDetail() {
     setSubmitting(false);
 
     if (!error) {
-      setAuthorName('');
       setCoachName('');
       setComment('');
       setRating(5);
@@ -281,6 +312,8 @@ export default function StudioDetail() {
   )}&body=${encodeURIComponent(
     `Hola equipo de Orza,\n\nSoy parte del equipo de ${studio.name} (${studio.zone}) y me gustaría reclamar nuestro perfil para actualizar el logo, fotos e información de membresías.\n\n¡Gracias!`
   )}`;
+
+  const redirectUrl = `/perfil?redirect=${encodeURIComponent(`/studio/${slug}`)}`;
 
   return (
     <main className="max-w-md mx-auto min-h-screen pb-16">
@@ -348,7 +381,11 @@ export default function StudioDetail() {
                 : 'bg-white text-navy border-navy/15 shadow-sm'
             }`}
           >
-            <BookOpen className="w-4 h-4" />
+            {!userId && !inPassport ? (
+              <Lock className="w-3.5 h-3.5 text-navy/60" />
+            ) : (
+              <BookOpen className="w-4 h-4" />
+            )}
             {inPassport ? 'En tu Passport ✓' : 'Sellar Passport'}
           </button>
 
@@ -551,15 +588,16 @@ export default function StudioDetail() {
               </p>
             </div>
             <button
-              onClick={() => setShowForm(!showForm)}
-              className="px-3.5 py-2 rounded-full bg-navy text-cream text-xs font-medium"
+              onClick={handleOpenReviewForm}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-navy text-cream text-xs font-medium"
             >
+              {!userId && <Lock className="w-3 h-3" />}
               {showForm ? 'Cancelar' : '+ Escribir reseña'}
             </button>
           </div>
 
           {/* Formulario para nueva reseña */}
-          {showForm && (
+          {showForm && userId && (
             <form
               onSubmit={handleSubmitReview}
               className="bg-cream/80 rounded-2xl p-4 mb-4 space-y-3 border border-navy/10"
@@ -679,6 +717,55 @@ export default function StudioDetail() {
           </a>
         </section>
       </div>
+
+      {/* Modal de Registro / Inicio de Sesión para Passport o Reseñas */}
+      {authPrompt && (
+        <div className="fixed inset-0 z-50 bg-navy/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-4">
+          <div className="bg-cream w-full max-w-sm rounded-3xl p-6 shadow-xl border border-navy/10">
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div className="w-10 h-10 rounded-full bg-navy/10 text-navy flex items-center justify-center shrink-0">
+                <Lock className="w-4 h-4" />
+              </div>
+              <button
+                onClick={() => setAuthPrompt(null)}
+                className="p-1.5 rounded-full bg-navy/5 text-navy hover:bg-navy/10 transition"
+                aria-label="Cerrar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <h2
+              className="text-2xl font-semibold text-navy leading-tight"
+              style={{ fontFamily: 'var(--font-serif), serif' }}
+            >
+              {authPrompt === 'passport'
+                ? 'Inicia sesión para sellar tu Passport'
+                : 'Solo la comunidad de Orza puede reseñar'}
+            </h2>
+            <p className="text-xs text-navy/70 mt-2 leading-relaxed">
+              {authPrompt === 'passport'
+                ? `Crea tu cuenta gratis o inicia sesión para guardar ${studio.name} en tu Pasaporte y sincronizarlo en tus dispositivos.`
+                : `Crea tu cuenta gratis o inicia sesión para compartir tu reseña sobre ${studio.name} y ayudar a la comunidad.`}
+            </p>
+
+            <div className="mt-5 flex flex-col gap-2.5">
+              <Link
+                href={redirectUrl}
+                className="w-full py-3 px-4 rounded-xl bg-navy text-cream text-xs font-semibold text-center hover:opacity-95 transition"
+              >
+                Registrarse / Iniciar sesión
+              </Link>
+              <button
+                onClick={() => setAuthPrompt(null)}
+                className="w-full py-2.5 px-4 rounded-xl bg-white border border-navy/15 text-navy text-xs font-medium hover:bg-navy/5 transition"
+              >
+                Seguir explorando
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
