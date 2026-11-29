@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { supabase } from '../../lib/supabase';
 import {
   Compass,
@@ -31,8 +32,10 @@ const ZONES = [
 ];
 
 export default function PerfilPage() {
+  const router = useRouter();
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [redirectTo, setRedirectTo] = useState(null);
 
   // Estado de Auth (Login / Registro)
   const [isSignUp, setIsSignUp] = useState(false);
@@ -52,9 +55,19 @@ export default function PerfilPage() {
   const [top4Count, setTop4Count] = useState(0);
   const [saved, setSaved] = useState(false);
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const next = params.get('redirect');
+    if (next && next.startsWith('/') && !next.startsWith('//')) {
+      setRedirectTo(next);
+    }
+  }, []);
+
   async function loadUserAndProfile() {
     setLoading(true);
-    const { data: { session } } = await supabase.auth.getSession();
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
 
     const passport = JSON.parse(localStorage.getItem('fitco_passport') || '[]');
     const top4 = JSON.parse(localStorage.getItem('fitco_top4') || '[]');
@@ -92,7 +105,7 @@ export default function PerfilPage() {
     setAuthLoading(true);
 
     if (isSignUp) {
-      const { error } = await supabase.auth.signUp({
+      const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
         options: {
@@ -101,8 +114,17 @@ export default function PerfilPage() {
       });
       if (error) {
         setAuthError(error.message);
+      } else if (data?.session && redirectTo) {
+        setAuthLoading(false);
+        router.push(redirectTo);
+        return;
       } else {
         await loadUserAndProfile();
+        if (!data?.session) {
+          setResetMessage(
+            '¡Cuenta creada! Revisa tu correo para confirmarla y luego inicia sesión.'
+          );
+        }
       }
     } else {
       const { error } = await supabase.auth.signInWithPassword({
@@ -111,6 +133,10 @@ export default function PerfilPage() {
       });
       if (error) {
         setAuthError('Correo o contraseña incorrectos.');
+      } else if (redirectTo) {
+        setAuthLoading(false);
+        router.push(redirectTo);
+        return;
       } else {
         await loadUserAndProfile();
       }
@@ -205,6 +231,13 @@ export default function PerfilPage() {
       ) : !user ? (
         /* Pantalla de Login / Registro */
         <div className="bg-white rounded-2xl p-5 border border-navy/5 shadow-sm">
+          {redirectTo === '/top4' && (
+            <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-cream border border-navy/10 text-[11px] text-navy/80">
+              Inicia sesión o crea tu cuenta para volver a tu <strong>Top 4</strong> y
+              compartirlo en Stories.
+            </div>
+          )}
+
           <div className="flex rounded-xl bg-cream p-1 mb-5">
             <button
               type="button"
