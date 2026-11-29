@@ -493,7 +493,7 @@ export default function Top4Page() {
 
             <div className="mt-5 flex flex-col gap-2.5">
               <Link
-                href="/perfil"
+                href="/perfil?redirect=/top4"
                 className="w-full py-3 px-4 rounded-xl bg-navy text-cream text-xs font-semibold text-center hover:opacity-95 transition"
               >
                 Registrarse / Iniciar sesión
