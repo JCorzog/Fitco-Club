@@ -96,7 +96,7 @@ export default function PerfilPage() {
         email: email.trim(),
         password,
         options: {
-          data: { name: authName.trim() || 'Miembro Fitco' },
+          data: { name: authName.trim() || 'Miembro Orza' },
         },
       });
       if (error) {
@@ -147,7 +147,7 @@ export default function PerfilPage() {
     const { error } = await supabase
       .from('profiles')
       .update({
-        name: name.trim() || 'Miembro Fitco',
+        name: name.trim() || 'Miembro Orza',
         membership,
         home_zone: homeZone,
       })
@@ -173,7 +173,7 @@ export default function PerfilPage() {
         .join('')
         .slice(0, 2)
         .toUpperCase()
-    : 'FC';
+    : 'OZ';
 
   return (
     <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-24">
@@ -300,7 +300,7 @@ export default function PerfilPage() {
               {authLoading
                 ? 'Procesando...'
                 : isSignUp
-                ? 'Unirme a Fitco Club'
+                ? 'Unirme a Orza'
                 : 'Entrar'}
             </button>
 
@@ -353,7 +353,7 @@ export default function PerfilPage() {
                   className="text-xl font-semibold leading-tight truncate"
                   style={{ fontFamily: 'var(--font-serif), serif' }}
                 >
-                  {name.trim() || 'Miembro Fitco Club'}
+                  {name.trim() || 'Miembro Orza'}
                 </h2>
                 <p className="text-[11px] text-cream/65 mt-0.5 truncate">
                   {user.email}
