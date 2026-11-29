@@ -15,25 +15,25 @@ const sans = Plus_Jakarta_Sans({
 
 export const metadata = {
   metadataBase: new URL('https://www.fitcoclub.com'),
-  title: 'Fitco Club · CDMX Fitness Guide',
+  title: 'Orza · The Fitness Guide',
   description:
     'Descubre, compara y reseña los mejores estudios de fitness en CDMX. Arma tu Top 4 y sella tu Pasaporte.',
   icons: {
-    icon: '/og-fitco.jpg',
-    apple: '/og-fitco.jpg',
+    icon: '/orza-logo.png',
+    apple: '/orza-logo.png',
   },
   openGraph: {
-    title: 'Fitco Club · CDMX Fitness Guide',
+    title: 'Orza · The Fitness Guide',
     description:
       'Estudios · Reseñas · Pasaporte Personal. La guía independiente de fitness en CDMX.',
     url: 'https://www.fitcoclub.com',
-    siteName: 'Fitco Club',
+    siteName: 'Orza',
     images: [
       {
-        url: '/og-fitco.jpg',
+        url: '/orza-logo.png',
         width: 1080,
         height: 1080,
-        alt: 'Fitco Club · CDMX Fitness Guide',
+        alt: 'Orza · The Fitness Guide',
       },
     ],
     locale: 'es_MX',
@@ -41,10 +41,10 @@ export const metadata = {
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Fitco Club · CDMX Fitness Guide',
+    title: 'Orza · The Fitness Guide',
     description:
       'Estudios · Reseñas · Pasaporte Personal. La guía independiente de fitness en CDMX.',
-    images: ['/og-fitco.jpg'],
+    images: ['/orza-logo.png'],
   },
 };
 
