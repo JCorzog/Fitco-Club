@@ -15,28 +15,6 @@ import {
   Loader2,
 } from 'lucide-react';
 
-// Venado minimalista de frente incrustado directo en el código (sin archivos externos)
-const DEER_SVG = `
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" fill="none" stroke="#102132" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M51 44 C46 32, 34 24, 30 10" />
-  <path d="M40 30 C32 28, 26 22, 24 15" />
-  <path d="M46 36 C44 26, 46 18, 42 12" />
-  <path d="M69 44 C74 32, 86 24, 90 10" />
-  <path d="M80 30 C88 28, 94 22, 96 15" />
-  <path d="M74 36 C76 26, 74 18, 78 12" />
-  <path d="M47 49 C37 45, 31 48, 33 54 C35 58, 42 58, 47 55" />
-  <path d="M73 49 C83 45, 89 48, 87 54 C85 58, 78 58, 73 55" />
-  <path d="M47 48 C50 43, 70 43, 73 48 C75 56, 72 67, 68 75 C66 80, 64 85, 60 85 C56 85, 54 80, 52 75 C48 67, 45 56, 47 48 Z" />
-  <path d="M56 76 C58 78, 62 78, 64 76" />
-  <path d="M60 78 L60 82" />
-  <path d="M50 72 C48 86, 44 98, 42 108" />
-  <path d="M70 72 C72 86, 76 98, 78 108" />
-  <path d="M48 92 C54 100, 66 100, 72 92" />
-</svg>
-`;
-
-const DEER_LOGO_URI = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(DEER_SVG)}`;
-
 function getFallbackImage(name = '', disciplines = [], classes = []) {
   const text = [name, ...(disciplines || []), ...(classes || [])]
     .join(' ')
@@ -62,6 +40,7 @@ function getFallbackImage(name = '', disciplines = [], classes = []) {
 function loadImage(src) {
   return new Promise((resolve) => {
     const img = new Image();
+    img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
     img.src = src;
@@ -115,34 +94,37 @@ async function generateTop4StoryBlob(studios) {
   ctx.textBaseline = 'middle';
 
   ctx.font = '600 58px Georgia, "Times New Roman", serif';
-  ctx.fillText('FITCO CLUB', width / 2, 185);
+  ctx.fillText('ORZA', width / 2, 165);
 
   ctx.font = '500 22px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.fillStyle = 'rgba(16, 33, 50, 0.78)';
-  ctx.fillText('C D M X   F I T N E S S   G U I D E', width / 2, 240);
+  ctx.fillText('T H E   F I T N E S S   G U I D E', width / 2, 215);
 
-  // 4. Líneas laterales + Venado SVG
+  // 4. Líneas laterales + Logo de Orza
   const dividerY = 335;
   ctx.strokeStyle = 'rgba(16, 33, 50, 0.25)';
   ctx.lineWidth = 2;
 
-  const deerImg = await loadImage(DEER_LOGO_URI);
-  if (deerImg) {
+  const orzaLogoImg = await loadImage('/orza-logo.png');
+  if (orzaLogoImg) {
     ctx.beginPath();
     ctx.moveTo(130, dividerY);
-    ctx.lineTo(width / 2 - 75, dividerY);
-    ctx.moveTo(width / 2 + 75, dividerY);
+    ctx.lineTo(width / 2 - 115, dividerY);
+    ctx.moveTo(width / 2 + 115, dividerY);
     ctx.lineTo(width - 130, dividerY);
     ctx.stroke();
 
-    const logoSize = 125;
+    const logoSize = 165;
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
     ctx.drawImage(
-      deerImg,
+      orzaLogoImg,
       width / 2 - logoSize / 2,
       dividerY - logoSize / 2,
       logoSize,
       logoSize
     );
+    ctx.restore();
   } else {
     ctx.beginPath();
     ctx.moveTo(130, dividerY);
@@ -153,13 +135,13 @@ async function generateTop4StoryBlob(studios) {
   // 5. Título principal
   ctx.fillStyle = '#102132';
   ctx.font = 'italic 62px Georgia, "Times New Roman", serif';
-  ctx.fillText('MI TOP 4 ESTUDIOS', width / 2, 470);
+  ctx.fillText('MI TOP 4 ESTUDIOS', width / 2, 480);
 
   // 6. Marco editorial interior
   const boxX = 120;
-  const boxY = 550;
+  const boxY = 555;
   const boxW = width - 240;
-  const boxH = 880;
+  const boxH = 875;
 
   ctx.strokeStyle = '#102132';
   ctx.lineWidth = 2.5;
@@ -227,11 +209,11 @@ async function generateTop4StoryBlob(studios) {
   ctx.fillText('DESCUBRE Y SACA TU PASAPORTE EN', width / 2, 1545);
 
   ctx.font = '700 58px Georgia, "Times New Roman", serif';
-  ctx.fillText('fitcoclub.com', width / 2, 1620);
+  ctx.fillText('orza', width / 2, 1620);
 
-  ctx.font = '500 32px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.font = '500 26px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.fillStyle = 'rgba(16, 33, 50, 0.85)';
-  ctx.fillText('@thefitcoclub', width / 2, 1682);
+  ctx.fillText('THE FITNESS GUIDE · CDMX', width / 2, 1682);
 
   ctx.font = '400 26px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.fillStyle = 'rgba(16, 33, 50, 0.72)';
@@ -318,21 +300,21 @@ export default function Top4Page() {
       const blob = await generateTop4StoryBlob(studios);
       if (!blob) return;
 
-      const file = new File([blob], 'mi-top4-fitcoclub.png', {
+      const file = new File([blob], 'mi-top4-orza.png', {
         type: 'image/png',
       });
 
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({
           files: [file],
-          title: 'Mi Top 4 en Fitco Club',
-          text: 'Mi Top 4 de estudios en CDMX · @thefitcoclub',
+          title: 'Mi Top 4 en Orza',
+          text: 'Mi Top 4 de estudios en CDMX · Orza — The Fitness Guide',
         });
       } else {
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
-        link.download = 'mi-top4-fitcoclub.png';
+        link.download = 'mi-top4-orza.png';
         document.body.appendChild(link);
         link.click();
         link.remove();
