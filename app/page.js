@@ -245,8 +245,8 @@ export default function Home() {
         <div className="flex items-center gap-3">
           {/* Emblema / Logo */}
           <img
-            src="/Logo.PNG"
-            alt="Fitco Club"
+            src="/orza-logo.png"
+            alt="Orza"
             className="w-12 h-12 object-contain shrink-0 mix-blend-multiply brightness-105 contrast-110"
           />
           <div>
@@ -254,10 +254,10 @@ export default function Home() {
               className="text-3xl font-semibold tracking-tight text-navy leading-none"
               style={{ fontFamily: 'var(--font-serif), serif' }}
             >
-              Fitco Club
+              Orza
             </h1>
             <p className="text-[10px] uppercase tracking-[0.2em] text-navy/50 mt-1">
-              CDMX Boutique Guide
+              The Fitness Guide
             </p>
           </div>
         </div>
