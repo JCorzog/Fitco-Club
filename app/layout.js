@@ -14,7 +14,7 @@ const sans = Plus_Jakarta_Sans({
 });
 
 export const metadata = {
-  metadataBase: new URL('https://www.fitcoclub.com'),
+  metadataBase: new URL('https://www.orzaguide.com'),
   title: 'Orza · The Fitness Guide',
   description:
     'Descubre, compara y reseña los mejores estudios de fitness en CDMX. Arma tu Top 4 y sella tu Pasaporte.',
@@ -26,7 +26,7 @@ export const metadata = {
     title: 'Orza · The Fitness Guide',
     description:
       'Estudios · Reseñas · Pasaporte Personal. La guía independiente de fitness en CDMX.',
-    url: 'https://www.fitcoclub.com',
+    url: 'https://www.orzaguide.com',
     siteName: 'Orza',
     images: [
       {
