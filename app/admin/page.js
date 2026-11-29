@@ -97,7 +97,7 @@ export default function AdminPage() {
         <AlertTriangle className="w-10 h-10 text-coral mx-auto mb-3" />
         <h1 className="text-lg font-semibold text-navy mb-1">Acceso restringido</h1>
         <p className="text-xs text-navy/60 mb-5">
-          Esta sección es exclusiva para administradores de Fitco Club.
+          Esta sección es exclusiva para administradores de Orza.
         </p>
         <Link
           href="/perfil"
