@@ -44,6 +44,7 @@ export default function PerfilPage() {
   const [authName, setAuthName] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [emailInUse, setEmailInUse] = useState(false);
   const [resetMessage, setResetMessage] = useState('');
 
   // Estado del Perfil
@@ -98,9 +99,17 @@ export default function PerfilPage() {
     loadUserAndProfile();
   }, []);
 
+  function switchToLoginFromNotice() {
+    setIsSignUp(false);
+    setAuthError('');
+    setEmailInUse(false);
+    setResetMessage('');
+  }
+
   async function handleAuth(e) {
     e.preventDefault();
     setAuthError('');
+    setEmailInUse(false);
     setResetMessage('');
     setAuthLoading(true);
 
@@ -112,8 +121,22 @@ export default function PerfilPage() {
           data: { name: authName.trim() || 'Miembro Orza' },
         },
       });
+
       if (error) {
-        setAuthError(error.message);
+        const msg = (error.message || '').toLowerCase();
+        if (msg.includes('already') || msg.includes('registered') || msg.includes('exists')) {
+          setEmailInUse(true);
+          setAuthError('Correo en uso');
+        } else {
+          setAuthError(error.message);
+        }
+      } else if (
+        data?.user &&
+        Array.isArray(data.user.identities) &&
+        data.user.identities.length === 0
+      ) {
+        setEmailInUse(true);
+        setAuthError('Correo en uso');
       } else if (data?.session && redirectTo) {
         setAuthLoading(false);
         router.push(redirectTo);
@@ -146,6 +169,7 @@ export default function PerfilPage() {
 
   async function handleForgotPassword() {
     setAuthError('');
+    setEmailInUse(false);
     setResetMessage('');
 
     if (!email.trim()) {
@@ -244,6 +268,7 @@ export default function PerfilPage() {
               onClick={() => {
                 setIsSignUp(false);
                 setAuthError('');
+                setEmailInUse(false);
                 setResetMessage('');
               }}
               className={`flex-1 py-2 rounded-lg text-xs font-semibold transition ${
@@ -257,6 +282,7 @@ export default function PerfilPage() {
               onClick={() => {
                 setIsSignUp(true);
                 setAuthError('');
+                setEmailInUse(false);
                 setResetMessage('');
               }}
               className={`flex-1 py-2 rounded-lg text-xs font-semibold transition ${
@@ -314,9 +340,18 @@ export default function PerfilPage() {
             </div>
 
             {authError && (
-              <p className="text-xs text-coral bg-coral/10 px-3 py-2 rounded-xl">
-                {authError}
-              </p>
+              <div className="text-xs text-coral bg-coral/10 px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-2">
+                <span>{authError}</span>
+                {emailInUse && (
+                  <button
+                    type="button"
+                    onClick={switchToLoginFromNotice}
+                    className="font-semibold underline text-navy whitespace-nowrap"
+                  >
+                    Iniciar sesión
+                  </button>
+                )}
+              </div>
             )}
 
             {resetMessage && (
