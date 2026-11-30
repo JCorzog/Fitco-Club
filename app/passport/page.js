@@ -12,57 +12,130 @@ import {
   CheckCircle2,
   Trash2,
   Lock,
+  Calendar,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
+function formatVisitDate(dateStr) {
+  if (!dateStr) return '';
+  const [year, month, day] = dateStr.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  return date.toLocaleDateString('es-MX', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 export default function PassportPage() {
-  const [studios, setStudios] = useState([]);
+  const [groupedStudios, setGroupedStudios] = useState([]);
+  const [totalVisits, setTotalVisits] = useState(0);
+  const [expandedStudioId, setExpandedStudioId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState(null);
 
   async function loadPassport() {
     setLoading(true);
-    let saved = JSON.parse(localStorage.getItem('fitco_passport') || '[]');
 
     const {
       data: { session },
     } = await supabase.auth.getSession();
 
-    if (session?.user) {
-      setUserId(session.user.id);
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('passport')
-        .eq('id', session.user.id)
-        .single();
-
-      if (profile && Array.isArray(profile.passport)) {
-        const merged = Array.from(new Set([...profile.passport, ...saved]));
-        saved = merged;
-        localStorage.setItem('fitco_passport', JSON.stringify(saved));
-
-        if (merged.length !== profile.passport.length) {
-          await supabase
-            .from('profiles')
-            .update({ passport: merged })
-            .eq('id', session.user.id);
-        }
-      }
-    } else {
+    if (!session?.user) {
       setUserId(null);
-    }
-
-    if (saved.length === 0) {
-      setStudios([]);
+      setGroupedStudios([]);
+      setTotalVisits(0);
       setLoading(false);
       return;
     }
 
-    const { data } = await supabase
-      .from('studios')
-      .select('id, name, slug, zone, disciplines')
-      .in('id', saved);
+    const uid = session.user.id;
+    setUserId(uid);
 
-    if (data) setStudios(data);
+    // 1. Migración silenciosa única si había sellos viejos en profiles.passport
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('passport')
+      .eq('id', uid)
+      .single();
+
+    if (profile && Array.isArray(profile.passport) && profile.passport.length > 0) {
+      const legacyRows = profile.passport.map((studioId) => ({
+        user_id: uid,
+        studio_id: studioId,
+      }));
+
+      await supabase
+        .from('passport_entries')
+        .upsert(legacyRows, {
+          onConflict: 'user_id,studio_id,visited_date',
+          ignoreDuplicates: true,
+        });
+
+      await supabase.from('profiles').update({ passport: [] }).eq('id', uid);
+      localStorage.removeItem('fitco_passport');
+    }
+
+    // 2. Leer todos los check-ins del usuario ordenados del más reciente al más antiguo
+    const { data: entries, error } = await supabase
+      .from('passport_entries')
+      .select(`
+        id,
+        studio_id,
+        visited_date,
+        studios (
+          id,
+          name,
+          slug,
+          zone,
+          disciplines
+        )
+      `)
+      .eq('user_id', uid)
+      .order('visited_date', { ascending: false });
+
+    if (error || !entries) {
+      setGroupedStudios([]);
+      setTotalVisits(0);
+      setLoading(false);
+      return;
+    }
+
+    setTotalVisits(entries.length);
+
+    // 3. Agrupar visitas por estudio (4 estudios únicos, 5x visitas en cada uno)
+    const groupedMap = entries.reduce((acc, entry) => {
+      const studio = entry.studios;
+      if (!studio) return acc;
+
+      if (!acc[studio.id]) {
+        acc[studio.id] = {
+          ...studio,
+          visitCount: 0,
+          lastVisited: entry.visited_date,
+          visits: [],
+        };
+      }
+
+      acc[studio.id].visitCount += 1;
+      acc[studio.id].visits.push({
+        entryId: entry.id,
+        date: entry.visited_date,
+      });
+
+      if (entry.visited_date > acc[studio.id].lastVisited) {
+        acc[studio.id].lastVisited = entry.visited_date;
+      }
+
+      return acc;
+    }, {});
+
+    const sortedStudios = Object.values(groupedMap).sort((a, b) =>
+      b.lastVisited.localeCompare(a.lastVisited)
+    );
+
+    setGroupedStudios(sortedStudios);
     setLoading(false);
   }
 
@@ -70,22 +143,19 @@ export default function PassportPage() {
     loadPassport();
   }, []);
 
-  async function removeStamp(id) {
-    const saved = JSON.parse(localStorage.getItem('fitco_passport') || '[]');
-    const updated = saved.filter((item) => item !== id);
+  async function removeSingleVisit(entryId) {
+    const { error } = await supabase
+      .from('passport_entries')
+      .delete()
+      .eq('id', entryId);
 
-    localStorage.setItem('fitco_passport', JSON.stringify(updated));
-    setStudios((prev) => prev.filter((s) => s.id !== id));
-
-    if (userId) {
-      await supabase
-        .from('profiles')
-        .update({ passport: updated })
-        .eq('id', userId);
+    if (!error) {
+      loadPassport();
     }
   }
 
-  const progress = Math.min(100, Math.round((studios.length / 208) * 100));
+  const uniqueCount = groupedStudios.length;
+  const progress = Math.min(100, Math.round((uniqueCount / 208) * 100));
 
   return (
     <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-24">
@@ -114,7 +184,7 @@ export default function PassportPage() {
                 Activa tu Pasaporte Orza
               </p>
               <p className="text-[11px] text-navy/65 leading-snug mt-0.5">
-                Inicia sesión o crea tu cuenta gratis para sellar estudios y guardar tu progreso.
+                Inicia sesión o crea tu cuenta gratis para registrar check-ins y llevar tu historial.
               </p>
             </div>
           </div>
@@ -127,43 +197,48 @@ export default function PassportPage() {
         </div>
       )}
 
-      {/* Tarjeta de Progreso */}
+      {/* Tarjeta de Progreso Dual */}
       <div className="bg-navy text-cream rounded-2xl p-5 mb-6 shadow-sm">
         <div className="flex items-end justify-between mb-3">
           <div>
             <p className="text-[11px] uppercase tracking-[0.15em] text-cream/60">
-              Estudios sellados
+              Estudios visitados
             </p>
             <p className="text-3xl font-bold mt-0.5">
-              {studios.length}{' '}
+              {uniqueCount}{' '}
               <span className="text-sm font-normal text-cream/60">/ 208</span>
             </p>
           </div>
-          <span className="text-xs font-semibold px-3 py-1 rounded-full bg-cream/15">
-            {progress}% CDMX
-          </span>
+
+          <div className="text-right">
+            <span className="inline-block text-xs font-semibold px-3 py-1 rounded-full bg-cream/15">
+              {totalVisits} {totalVisits === 1 ? 'check-in' : 'check-ins'}
+            </span>
+            <p className="text-[10px] text-cream/60 mt-1">{progress}% CDMX</p>
+          </div>
         </div>
+
         <div className="w-full h-2 bg-cream/15 rounded-full overflow-hidden">
           <div
             className="h-full bg-coral rounded-full transition-all"
-            style={{ width: `${Math.max(progress, studios.length > 0 ? 4 : 0)}%` }}
+            style={{ width: `${Math.max(progress, uniqueCount > 0 ? 4 : 0)}%` }}
           />
         </div>
       </div>
 
-      {/* Lista de Sellos */}
+      {/* Lista de Estudios Agrupados */}
       {loading ? (
-        <p className="text-center text-sm text-navy/50 py-12">Cargando sellos...</p>
-      ) : studios.length === 0 ? (
+        <p className="text-center text-sm text-navy/50 py-12">Cargando historial...</p>
+      ) : groupedStudios.length === 0 ? (
         <div className="bg-white rounded-2xl p-8 text-center border border-navy/5 shadow-sm">
           <BookOpen className="w-8 h-8 text-navy/25 mx-auto mb-3" />
           <p className="text-sm font-medium text-navy mb-1">
-            Aún no tienes sellos en tu Passport
+            Aún no tienes check-ins en tu Passport
           </p>
           <p className="text-xs text-navy/60 mb-5">
             {userId
-              ? 'Entra a cualquier estudio que ya hayas visitado y toca "Sellar Passport".'
-              : 'Crea tu cuenta gratis y entra a cualquier estudio que hayas visitado para sellarlo.'}
+              ? 'Cuando estés en un estudio, entra a su perfil y registra tu visita del día.'
+              : 'Crea tu cuenta gratis para hacer check-in cuando visites tus estudios favoritos.'}
           </p>
           <Link
             href={userId ? '/' : '/perfil?redirect=/passport'}
@@ -174,31 +249,76 @@ export default function PassportPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {studios.map((studio) => (
-            <div
-              key={studio.id}
-              className="bg-white rounded-2xl p-4 border border-navy/5 shadow-sm flex items-center justify-between gap-3"
-            >
-              <Link href={`/studio/${studio.slug}`} className="flex-1 min-w-0">
-                <div className="flex items-center gap-1.5 text-coral text-[11px] font-semibold mb-0.5">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Visitado
-                </div>
-                <h2 className="font-semibold text-sm text-navy truncate">
-                  {studio.name}
-                </h2>
-                <p className="text-xs text-navy/55 flex items-center gap-1 mt-0.5">
-                  <MapPin className="w-3 h-3 shrink-0" /> {studio.zone}
-                </p>
-              </Link>
-              <button
-                onClick={() => removeStamp(studio.id)}
-                className="p-2 rounded-full text-navy/35 hover:text-coral hover:bg-coral/10 transition"
-                title="Quitar sello"
+          {groupedStudios.map((studio) => {
+            const isExpanded = expandedStudioId === studio.id;
+
+            return (
+              <div
+                key={studio.id}
+                className="bg-white rounded-2xl p-4 border border-navy/5 shadow-sm transition"
               >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
-          ))}
+                <div className="flex items-center justify-between gap-3">
+                  <Link href={`/studio/${studio.slug}`} className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5 text-coral text-[11px] font-semibold mb-0.5">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Última vez: {formatVisitDate(studio.lastVisited)}</span>
+                    </div>
+                    <h2 className="font-semibold text-sm text-navy truncate">
+                      {studio.name}
+                    </h2>
+                    <p className="text-xs text-navy/55 flex items-center gap-1 mt-0.5">
+                      <MapPin className="w-3 h-3 shrink-0" /> {studio.zone}
+                    </p>
+                  </Link>
+
+                  {/* Badge de visitas (ej. 5x) + botón desplegar fechas */}
+                  <button
+                    onClick={() =>
+                      setExpandedStudioId(isExpanded ? null : studio.id)
+                    }
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-navy/5 hover:bg-navy/10 text-navy transition shrink-0"
+                    title="Ver historial de visitas"
+                  >
+                    <span className="text-xs font-bold">
+                      {studio.visitCount}×
+                    </span>
+                    {isExpanded ? (
+                      <ChevronUp className="w-3.5 h-3.5 text-navy/60" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5 text-navy/60" />
+                    )}
+                  </button>
+                </div>
+
+                {/* Historial desplegable por día */}
+                {isExpanded && (
+                  <div className="mt-3 pt-3 border-t border-navy/10 space-y-2">
+                    <p className="text-[10px] uppercase tracking-[0.12em] text-navy/45 font-semibold">
+                      Historial de visitas ({studio.visitCount})
+                    </p>
+                    {studio.visits.map((visit) => (
+                      <div
+                        key={visit.entryId}
+                        className="flex items-center justify-between text-xs text-navy/75 bg-cream/50 px-3 py-1.5 rounded-lg"
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <Calendar className="w-3.5 h-3.5 text-navy/45" />
+                          {formatVisitDate(visit.date)}
+                        </span>
+                        <button
+                          onClick={() => removeSingleVisit(visit.entryId)}
+                          className="text-navy/35 hover:text-coral transition p-1"
+                          title="Eliminar este check-in"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 
