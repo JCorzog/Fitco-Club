@@ -27,6 +27,32 @@ import {
   X,
 } from 'lucide-react';
 
+function getDistanceInMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371e3;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+function getCdmxTodayString() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Mexico_City',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
 function getFallbackImage(name = '', disciplines = [], classes = []) {
   const text = [name, ...(disciplines || []), ...(classes || [])]
     .join(' ')
@@ -103,8 +129,10 @@ export default function StudioDetail() {
   // Modal de registro / login para acciones de comunidad
   const [authPrompt, setAuthPrompt] = useState(null); // null | 'passport' | 'review'
 
-  // Estado de Passport y Top 4
-  const [inPassport, setInPassport] = useState(false);
+  // Estado de Passport (bitácora por fecha) y Top 4
+  const [visitCount, setVisitCount] = useState(0);
+  const [visitedToday, setVisitedToday] = useState(false);
+  const [checkingIn, setCheckingIn] = useState(false);
   const [inTop4, setInTop4] = useState(false);
 
   // Estado del formulario de reseña
@@ -114,6 +142,26 @@ export default function StudioDetail() {
   const [coachName, setCoachName] = useState('');
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  async function refreshStudioPassport(uid, studioId) {
+    if (!uid || !studioId) {
+      setVisitCount(0);
+      setVisitedToday(false);
+      return;
+    }
+
+    const { data: entries } = await supabase
+      .from('passport_entries')
+      .select('id, visited_date')
+      .eq('user_id', uid)
+      .eq('studio_id', studioId);
+
+    if (entries) {
+      const todayCdmx = getCdmxTodayString();
+      setVisitCount(entries.length);
+      setVisitedToday(entries.some((e) => e.visited_date === todayCdmx));
+    }
+  }
 
   async function loadData() {
     const { data: studioData } = await supabase
@@ -125,7 +173,6 @@ export default function StudioDetail() {
     if (studioData) {
       setStudio(studioData);
 
-      let savedPassport = JSON.parse(localStorage.getItem('fitco_passport') || '[]');
       let savedTop4 = JSON.parse(localStorage.getItem('fitco_top4') || '[]');
 
       const {
@@ -136,7 +183,7 @@ export default function StudioDetail() {
         setUserId(session.user.id);
         const { data: profile } = await supabase
           .from('profiles')
-          .select('passport, top4, name')
+          .select('top4, name')
           .eq('id', session.user.id)
           .single();
 
@@ -144,20 +191,19 @@ export default function StudioDetail() {
           if (profile.name && !authorName) {
             setAuthorName(profile.name);
           }
-          if (Array.isArray(profile.passport)) {
-            savedPassport = Array.from(new Set([...profile.passport, ...savedPassport]));
-            localStorage.setItem('fitco_passport', JSON.stringify(savedPassport));
-          }
           if (Array.isArray(profile.top4)) {
             savedTop4 = Array.from(new Set([...profile.top4, ...savedTop4])).slice(0, 4);
             localStorage.setItem('fitco_top4', JSON.stringify(savedTop4));
           }
         }
+
+        await refreshStudioPassport(session.user.id, studioData.id);
       } else {
         setUserId(null);
+        setVisitCount(0);
+        setVisitedToday(false);
       }
 
-      setInPassport(savedPassport.includes(studioData.id));
       setInTop4(savedTop4.includes(studioData.id));
 
       const { data: reviewsData } = await supabase
@@ -175,7 +221,32 @@ export default function StudioDetail() {
     if (slug) loadData();
   }, [slug]);
 
-  async function togglePassport() {
+  async function insertDailyCheckIn() {
+    if (!studio || !userId) return;
+
+    const todayCdmx = getCdmxTodayString();
+    const { error } = await supabase.from('passport_entries').insert({
+      user_id: userId,
+      studio_id: studio.id,
+      visited_date: todayCdmx,
+    });
+
+    setCheckingIn(false);
+
+    if (error) {
+      if (error.code === '23505') {
+        setVisitedToday(true);
+        alert('Ya registraste tu visita de hoy en este estudio. ¡Vuelve mañana!');
+      } else {
+        alert('No se pudo registrar el check-in: ' + error.message);
+      }
+      return;
+    }
+
+    await refreshStudioPassport(userId, studio.id);
+  }
+
+  async function handlePassportCheckIn() {
     if (!studio) return;
 
     if (!userId) {
@@ -183,18 +254,54 @@ export default function StudioDetail() {
       return;
     }
 
-    const saved = JSON.parse(localStorage.getItem('fitco_passport') || '[]');
-    const updated = saved.includes(studio.id)
-      ? saved.filter((id) => id !== studio.id)
-      : [...saved, studio.id];
+    if (visitedToday) {
+      alert('Ya hiciste check-in hoy en este estudio. ¡Puedes volver mañana o registrar otro estudio hoy!');
+      return;
+    }
 
-    localStorage.setItem('fitco_passport', JSON.stringify(updated));
-    setInPassport(!inPassport);
+    // Si el estudio aún no tiene lat/lng cargados en Supabase, permite el check-in sin bloquear
+    if (typeof studio.lat !== 'number' || typeof studio.lng !== 'number') {
+      setCheckingIn(true);
+      await insertDailyCheckIn();
+      return;
+    }
 
-    await supabase
-      .from('profiles')
-      .update({ passport: updated })
-      .eq('id', userId);
+    if (!navigator.geolocation) {
+      alert('Tu navegador no soporta geolocalización para validar el check-in.');
+      return;
+    }
+
+    setCheckingIn(true);
+
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const distance = getDistanceInMeters(
+          position.coords.latitude,
+          position.coords.longitude,
+          studio.lat,
+          studio.lng
+        );
+
+        if (distance > 200) {
+          setCheckingIn(false);
+          alert(
+            `Debes estar cerca de ${studio.name} para hacer check-in (estás a ${Math.round(
+              distance
+            )} m).`
+          );
+          return;
+        }
+
+        await insertDailyCheckIn();
+      },
+      () => {
+        setCheckingIn(false);
+        alert(
+          'Activa el permiso de ubicación en tu navegador para verificar que estás en el estudio.'
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
   }
 
   async function toggleTop4() {
@@ -315,6 +422,14 @@ export default function StudioDetail() {
 
   const redirectUrl = `/perfil?redirect=${encodeURIComponent(`/studio/${slug}`)}`;
 
+  const passportButtonLabel = checkingIn
+    ? 'Validando ubicación...'
+    : visitedToday
+    ? `Hoy ✓ (${visitCount}×)`
+    : visitCount > 0
+    ? `Check-in (${visitCount}×)`
+    : 'Check-in Passport';
+
   return (
     <main className="max-w-md mx-auto min-h-screen pb-16">
       {/* Portada Hero */}
@@ -371,22 +486,23 @@ export default function StudioDetail() {
       </div>
 
       <div className="px-4 pt-5 space-y-5">
-        {/* Acciones Rápidas: Passport y Top 4 */}
+        {/* Acciones Rápidas: Passport Check-in y Top 4 */}
         <div className="grid grid-cols-2 gap-2.5">
           <button
-            onClick={togglePassport}
-            className={`flex items-center justify-center gap-2 py-3 rounded-2xl text-xs font-semibold transition border ${
-              inPassport
+            onClick={handlePassportCheckIn}
+            disabled={checkingIn}
+            className={`flex items-center justify-center gap-2 py-3 rounded-2xl text-xs font-semibold transition border disabled:opacity-60 ${
+              visitedToday || visitCount > 0
                 ? 'bg-navy text-cream border-navy'
                 : 'bg-white text-navy border-navy/15 shadow-sm'
             }`}
           >
-            {!userId && !inPassport ? (
+            {!userId && visitCount === 0 ? (
               <Lock className="w-3.5 h-3.5 text-navy/60" />
             ) : (
               <BookOpen className="w-4 h-4" />
             )}
-            {inPassport ? 'En tu Passport ✓' : 'Sellar Passport'}
+            {passportButtonLabel}
           </button>
 
           <button
@@ -740,12 +856,12 @@ export default function StudioDetail() {
               style={{ fontFamily: 'var(--font-serif), serif' }}
             >
               {authPrompt === 'passport'
-                ? 'Inicia sesión para sellar tu Passport'
+                ? 'Inicia sesión para hacer check-in'
                 : 'Solo la comunidad de Orza puede reseñar'}
             </h2>
             <p className="text-xs text-navy/70 mt-2 leading-relaxed">
               {authPrompt === 'passport'
-                ? `Crea tu cuenta gratis o inicia sesión para guardar ${studio.name} en tu Pasaporte y sincronizarlo en tus dispositivos.`
+                ? `Crea tu cuenta gratis o inicia sesión para registrar tus visitas a ${studio.name} y llevar tu historial en el Passport.`
                 : `Crea tu cuenta gratis o inicia sesión para compartir tu reseña sobre ${studio.name} y ayudar a la comunidad.`}
             </p>
 
