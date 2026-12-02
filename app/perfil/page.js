@@ -18,6 +18,10 @@ import {
   Mail,
   Lock,
   Building2,
+  Ticket,
+  Copy,
+  Sparkles,
+  Stamp,
 } from 'lucide-react';
 
 const MEMBERSHIPS = ['Wellhub', 'TotalPass', 'Fitpass', 'Directo / Varias'];
@@ -58,6 +62,15 @@ export default function PerfilPage() {
   const [top4Count, setTop4Count] = useState(0);
   const [saved, setSaved] = useState(false);
 
+  // Estado Embajador (Vouchers descubiertos)
+  const [vouchers, setVouchers] = useState([]);
+  const [copiedCode, setCopiedCode] = useState(null);
+
+  // Estado Demo User (Check-in simulado is_demo = true)
+  const [demoStudios, setDemoStudios] = useState([]);
+  const [selectedDemoStudio, setSelectedDemoStudio] = useState('');
+  const [simulatingCheckin, setSimulatingCheckin] = useState(false);
+
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const next = params.get('redirect');
@@ -94,11 +107,13 @@ export default function PerfilPage() {
           .eq('owner_id', session.user.id),
       ]);
 
+      const currentRole = profileRes.data?.role || 'user';
+
       if (profileRes.data) {
         setName(profileRes.data.name || '');
         setMembership(profileRes.data.membership || 'Wellhub');
         setHomeZone(profileRes.data.home_zone || 'Polanco');
-        setRole(profileRes.data.role || 'user');
+        setRole(currentRole);
         if (Array.isArray(profileRes.data.top4)) {
           const mergedTop4 = Array.from(
             new Set([...profileRes.data.top4, ...top4])
@@ -117,10 +132,36 @@ export default function PerfilPage() {
       }
 
       setOwnedStudiosCount(ownedRes.count || 0);
+
+      // Cargar cortesías si es Embajador o Admin 1
+      if (currentRole === 'ambassador' || currentRole === 'admin_1') {
+        const { data: vouchersData } = await supabase
+          .from('ambassador_vouchers')
+          .select('*, studios(name)')
+          .eq('ambassador_id', session.user.id)
+          .order('expires_at', { ascending: true });
+
+        if (vouchersData) setVouchers(vouchersData);
+      }
+
+      // Cargar lista rápida de estudios si es Demo User
+      if (currentRole === 'demo_user') {
+        const { data: stList } = await supabase
+          .from('studios')
+          .select('id, name, zone')
+          .order('name', { ascending: true })
+          .limit(60);
+
+        if (stList && stList.length > 0) {
+          setDemoStudios(stList);
+          setSelectedDemoStudio(stList[0].id);
+        }
+      }
     } else {
       setUser(null);
       setPassportCount(0);
       setOwnedStudiosCount(0);
+      setVouchers([]);
     }
     setLoading(false);
   }
@@ -245,6 +286,36 @@ export default function PerfilPage() {
     setRole('user');
     setOwnedStudiosCount(0);
     setPassportCount(0);
+    setVouchers([]);
+  }
+
+  // Copiar código de embajador
+  function handleCopyCode(code) {
+    navigator.clipboard.writeText(code);
+    setCopiedCode(code);
+    setTimeout(() => setCopiedCode(null), 2000);
+  }
+
+  // Simular Check-in Fake/Demo (Solo role === 'demo_user')
+  async function handleSimulateDemoCheckin() {
+    if (!user || role !== 'demo_user' || !selectedDemoStudio) return;
+    setSimulatingCheckin(true);
+
+    const { error } = await supabase.from('passport_entries').insert({
+      user_id: user.id,
+      studio_id: selectedDemoStudio,
+      is_demo: true,
+    });
+
+    setSimulatingCheckin(false);
+
+    if (error) {
+      alert('Error en simulación: ' + error.message);
+      return;
+    }
+
+    await loadUserAndProfile();
+    alert('¡Check-in Demo registrado! (Marcado como is_demo = true)');
   }
 
   const initials = name.trim()
@@ -256,6 +327,8 @@ export default function PerfilPage() {
         .slice(0, 2)
         .toUpperCase()
     : 'OZ';
+
+  const hasAdminAccess = ['admin_1', 'admin_2', 'auditor', 'admin'].includes(role);
 
   return (
     <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-24">
@@ -419,8 +492,8 @@ export default function PerfilPage() {
       ) : (
         /* Perfil del Usuario Logueado */
         <>
-          {/* Acceso Exclusivo Panel Maestro (Solo visible para Admins) */}
-          {role === 'admin' && (
+          {/* Acceso Exclusivo Panel Maestro (Admin 1, Admin 2 y Auditor) */}
+          {hasAdminAccess && (
             <Link
               href="/admin"
               className="mb-3.5 flex items-center justify-between p-4 rounded-2xl bg-coral text-white shadow-sm"
@@ -431,10 +504,12 @@ export default function PerfilPage() {
                 </div>
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wider">
-                    Panel Maestro (Admin)
+                    Panel Maestro ({role === 'auditor' ? 'Auditor' : role === 'admin_2' ? 'Admin 2' : 'Admin 1'})
                   </p>
                   <p className="text-[11px] text-white/85">
-                    Estadísticas, estudios y moderación
+                    {role === 'auditor'
+                      ? 'Auditoría Reales vs. Fake y bitácora'
+                      : 'Estadísticas, estudios, firmas y moderación'}
                   </p>
                 </div>
               </div>
@@ -442,11 +517,11 @@ export default function PerfilPage() {
             </Link>
           )}
 
-          {/* Acceso al Portal de Estudio Aliado (Visible si administra al menos 1 estudio) */}
-          {ownedStudiosCount > 0 && (
+          {/* Acceso al Portal de Estudio Aliado o Demo Studio */}
+          {(ownedStudiosCount > 0 || role === 'demo_studio') && (
             <Link
               href="/mi-estudio"
-              className="mb-5 flex items-center justify-between p-4 rounded-2xl bg-white border border-navy/15 text-navy shadow-sm hover:border-navy transition"
+              className="mb-4 flex items-center justify-between p-4 rounded-2xl bg-white border border-navy/15 text-navy shadow-sm hover:border-navy transition"
             >
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl bg-navy/10 text-navy flex items-center justify-center">
@@ -454,15 +529,124 @@ export default function PerfilPage() {
                 </div>
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wider">
-                    Administrar mi Estudio
+                    {role === 'demo_studio'
+                      ? 'Portal Estudio (Modo Demo)'
+                      : 'Administrar mi Estudio'}
                   </p>
                   <p className="text-[11px] text-navy/60">
-                    Configurar promociones mensuales y métricas
+                    {role === 'demo_studio'
+                      ? 'Simular promociones y estadísticas para ventas'
+                      : 'Configurar promociones mensuales y métricas'}
                   </p>
                 </div>
               </div>
               <ChevronRight className="w-5 h-5 text-navy/50" />
             </Link>
+          )}
+
+          {/* Bloque Sandbox para Demo User */}
+          {role === 'demo_user' && (
+            <div className="mb-4 bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-2.5">
+              <div className="flex items-center gap-1.5 text-amber-800 text-[10px] font-bold uppercase tracking-wider">
+                <Sparkles className="w-3.5 h-3.5" /> Entorno Demo User (Check-in Fake)
+              </div>
+              <p className="text-[11px] text-amber-900/80">
+                Simula visitas en vivo sin alterar los contadores reales ni el GPS.
+              </p>
+              <div className="flex gap-2">
+                <select
+                  value={selectedDemoStudio}
+                  onChange={(e) => setSelectedDemoStudio(e.target.value)}
+                  className="flex-1 min-w-0 px-2.5 py-2 rounded-xl bg-white border border-amber-300 text-xs text-navy outline-none"
+                >
+                  {demoStudios.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.name} ({st.zone})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={handleSimulateDemoCheckin}
+                  disabled={simulatingCheckin}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-navy text-cream text-xs font-semibold shrink-0"
+                >
+                  <Stamp className="w-3.5 h-3.5" />
+                  {simulatingCheckin ? '...' : 'Simular'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Bloque de Cortesías Descubiertas (Embajador) */}
+          {(role === 'ambassador' || vouchers.length > 0) && (
+            <div className="mb-5 bg-white rounded-2xl p-4 border border-coral/25 shadow-sm space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-coral text-[10px] font-bold uppercase tracking-wider">
+                  <Ticket className="w-3.5 h-3.5" /> Cortesías Embajador
+                </div>
+                <span className="text-[10px] font-semibold text-navy/50">
+                  {vouchers.filter((v) => !v.is_redeemed).length} disponibles
+                </span>
+              </div>
+
+              {vouchers.length === 0 ? (
+                <p className="text-xs text-navy/55">
+                  Aún no tienes códigos descubiertos asignados este mes.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {vouchers.map((v) => (
+                    <div
+                      key={v.id}
+                      className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                        v.is_redeemed
+                          ? 'bg-cream/40 border-navy/5 opacity-60'
+                          : 'bg-cream/80 border-coral/20'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-mono font-bold text-navy">
+                            {v.code}
+                          </span>
+                          {v.is_redeemed && (
+                            <span className="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded bg-navy/10 text-navy/60">
+                              Canjeado
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] font-medium text-navy/80 mt-0.5">
+                          {v.benefit_description}
+                        </p>
+                        <p className="text-[10px] text-navy/50">
+                          {v.studios?.name || 'Cualquier estudio aliado'} · Vence{' '}
+                          {new Date(v.expires_at).toLocaleDateString('es-MX', {
+                            day: 'numeric',
+                            month: 'short',
+                          })}
+                        </p>
+                      </div>
+
+                      {!v.is_redeemed && (
+                        <button
+                          type="button"
+                          onClick={() => handleCopyCode(v.code)}
+                          className="p-2 rounded-xl bg-navy text-cream hover:bg-coral transition shrink-0"
+                          title="Copiar código"
+                        >
+                          {copiedCode === v.code ? (
+                            <Check className="w-4 h-4" />
+                          ) : (
+                            <Copy className="w-4 h-4" />
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
 
           {/* Tarjeta de Miembro */}
@@ -472,12 +656,19 @@ export default function PerfilPage() {
                 {initials}
               </div>
               <div className="min-w-0">
-                <h2
-                  className="text-xl font-semibold leading-tight truncate"
-                  style={{ fontFamily: 'var(--font-serif), serif' }}
-                >
-                  {name.trim() || 'Miembro Orza'}
-                </h2>
+                <div className="flex items-center gap-2">
+                  <h2
+                    className="text-xl font-semibold leading-tight truncate"
+                    style={{ fontFamily: 'var(--font-serif), serif' }}
+                  >
+                    {name.trim() || 'Miembro Orza'}
+                  </h2>
+                  {role === 'ambassador' && (
+                    <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-coral text-white">
+                      Embajador
+                    </span>
+                  )}
+                </div>
                 <p className="text-[11px] text-cream/65 mt-0.5 truncate">
                   {user.email}
                 </p>
