@@ -12,6 +12,9 @@ import {
   Trash2,
   Star,
   AlertTriangle,
+  Search,
+  Check,
+  Gift,
 } from 'lucide-react';
 
 export default function AdminPage() {
@@ -19,8 +22,12 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(true);
   const [users, setUsers] = useState([]);
   const [reviews, setReviews] = useState([]);
-  const [studioCount, setStudioCount] = useState(208);
-  const [tab, setTab] = useState('reviews'); // 'reviews' | 'users'
+  const [studios, setStudios] = useState([]);
+  const [studioQuery, setStudioQuery] = useState('');
+  const [ownerDrafts, setOwnerDrafts] = useState({});
+  const [savingStudioId, setSavingStudioId] = useState(null);
+  const [savedStudioId, setSavedStudioId] = useState(null);
+  const [tab, setTab] = useState('reviews'); // 'reviews' | 'users' | 'studios'
 
   async function loadAdminData() {
     setLoading(true);
@@ -57,12 +64,22 @@ export default function AdminPage() {
         .from('reviews')
         .select('*, studios(name, slug)')
         .order('created_at', { ascending: false }),
-      supabase.from('studios').select('id', { count: 'exact', head: true }),
+      supabase
+        .from('studios')
+        .select('id, name, slug, zone, owner_id, monthly_rewards')
+        .order('name', { ascending: true }),
     ]);
 
     if (usersRes.data) setUsers(usersRes.data);
     if (reviewsRes.data) setReviews(reviewsRes.data);
-    if (studiosRes.count) setStudioCount(studiosRes.count);
+    if (studiosRes.data) {
+      setStudios(studiosRes.data);
+      const initialDrafts = {};
+      studiosRes.data.forEach((s) => {
+        initialDrafts[s.id] = s.owner_id || '';
+      });
+      setOwnerDrafts(initialDrafts);
+    }
 
     setLoading(false);
   }
@@ -81,6 +98,33 @@ export default function AdminPage() {
     } else {
       alert('Error al eliminar: ' + error.message);
     }
+  }
+
+  async function handleSaveOwner(studioId) {
+    setSavingStudioId(studioId);
+    setSavedStudioId(null);
+
+    const nextOwnerId = ownerDrafts[studioId] || null;
+
+    const { error } = await supabase
+      .from('studios')
+      .update({ owner_id: nextOwnerId })
+      .eq('id', studioId);
+
+    setSavingStudioId(null);
+
+    if (error) {
+      alert('No se pudo asignar el dueño: ' + error.message);
+      return;
+    }
+
+    setStudios((prev) =>
+      prev.map((s) => (s.id === studioId ? { ...s, owner_id: nextOwnerId } : s))
+    );
+    setSavedStudioId(studioId);
+    setTimeout(() => {
+      setSavedStudioId((curr) => (curr === studioId ? null : curr));
+    }, 2500);
   }
 
   if (loading) {
@@ -108,6 +152,16 @@ export default function AdminPage() {
       </main>
     );
   }
+
+  const filteredStudios = studios.filter((s) => {
+    const q = studioQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      (s.name || '').toLowerCase().includes(q) ||
+      (s.zone || '').toLowerCase().includes(q) ||
+      (s.slug || '').toLowerCase().includes(q)
+    );
+  });
 
   return (
     <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-16">
@@ -153,7 +207,7 @@ export default function AdminPage() {
         <div className="bg-white rounded-2xl p-3.5 border border-navy/5 shadow-sm">
           <Building2 className="w-4 h-4 text-navy/60 mb-2" />
           <p className="text-2xl font-bold text-navy leading-none">
-            {studioCount}
+            {studios.length}
           </p>
           <p className="text-[10px] uppercase tracking-wider text-navy/50 mt-1">
             Estudios
@@ -162,14 +216,14 @@ export default function AdminPage() {
       </div>
 
       {/* Selector de Pestaña */}
-      <div className="flex rounded-xl bg-white p-1 border border-navy/10 mb-4">
+      <div className="flex rounded-xl bg-white p-1 border border-navy/10 mb-4 gap-1">
         <button
           onClick={() => setTab('reviews')}
           className={`flex-1 py-2 rounded-lg text-xs font-semibold transition ${
             tab === 'reviews' ? 'bg-navy text-cream' : 'text-navy/60'
           }`}
         >
-          Moderar Reseñas ({reviews.length})
+          Reseñas ({reviews.length})
         </button>
         <button
           onClick={() => setTab('users')}
@@ -179,9 +233,17 @@ export default function AdminPage() {
         >
           Usuarios ({users.length})
         </button>
+        <button
+          onClick={() => setTab('studios')}
+          className={`flex-1 py-2 rounded-lg text-xs font-semibold transition ${
+            tab === 'studios' ? 'bg-navy text-cream' : 'text-navy/60'
+          }`}
+        >
+          Estudios ({studios.length})
+        </button>
       </div>
 
-      {/* Lista de Reseñas */}
+      {/* Contenido por Pestaña */}
       {tab === 'reviews' ? (
         reviews.length === 0 ? (
           <div className="bg-white rounded-2xl p-8 text-center border border-navy/5">
@@ -229,8 +291,7 @@ export default function AdminPage() {
             ))}
           </div>
         )
-      ) : (
-        /* Lista de Usuarios */
+      ) : tab === 'users' ? (
         <div className="space-y-2.5">
           {users.map((u) => (
             <div
@@ -255,6 +316,90 @@ export default function AdminPage() {
               </div>
             </div>
           ))}
+        </div>
+      ) : (
+        /* Asignación de Dueños a Estudios */
+        <div className="space-y-3">
+          <div className="relative">
+            <Search className="w-4 h-4 absolute left-3.5 top-3 text-navy/40" />
+            <input
+              type="text"
+              placeholder="Buscar estudio o zona..."
+              value={studioQuery}
+              onChange={(e) => setStudioQuery(e.target.value)}
+              className="w-full pl-9 pr-4 py-2.5 rounded-2xl bg-white border border-navy/10 text-xs focus:outline-none focus:border-navy shadow-xs"
+            />
+          </div>
+
+          <div className="space-y-2.5 max-h-[65vh] overflow-y-auto pr-0.5">
+            {filteredStudios.slice(0, 40).map((st) => {
+              const rewardsCount = Array.isArray(st.monthly_rewards)
+                ? st.monthly_rewards.length
+                : 0;
+              const currentDraft = ownerDrafts[st.id] ?? '';
+              const hasChanges = currentDraft !== (st.owner_id || '');
+
+              return (
+                <div
+                  key={st.id}
+                  className="bg-white rounded-2xl p-3.5 border border-navy/5 shadow-sm space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-navy truncate">{st.name}</p>
+                      <p className="text-[11px] text-navy/55 truncate">{st.zone}</p>
+                    </div>
+                    {rewardsCount > 0 && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-coral/15 text-coral shrink-0">
+                        <Gift className="w-3 h-3" /> {rewardsCount}{' '}
+                        {rewardsCount === 1 ? 'meta' : 'metas'}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={currentDraft}
+                      onChange={(e) =>
+                        setOwnerDrafts((prev) => ({
+                          ...prev,
+                          [st.id]: e.target.value,
+                        }))
+                      }
+                      className="flex-1 min-w-0 px-2.5 py-2 rounded-xl bg-cream/70 border border-navy/10 text-xs text-navy outline-none"
+                    >
+                      <option value="">Sin dueño asignado</option>
+                      {users.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name || u.email || u.id.slice(0, 8)}
+                        </option>
+                      ))}
+                    </select>
+
+                    <button
+                      onClick={() => handleSaveOwner(st.id)}
+                      disabled={savingStudioId === st.id || !hasChanges}
+                      className={`px-3 py-2 rounded-xl text-xs font-semibold transition shrink-0 ${
+                        savedStudioId === st.id
+                          ? 'bg-navy text-cream'
+                          : hasChanges
+                          ? 'bg-coral text-white'
+                          : 'bg-navy/5 text-navy/35'
+                      }`}
+                    >
+                      {savingStudioId === st.id ? (
+                        '...'
+                      ) : savedStudioId === st.id ? (
+                        <Check className="w-3.5 h-3.5" />
+                      ) : (
+                        'Asignar'
+                      )}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
     </main>
