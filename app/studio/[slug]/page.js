@@ -45,6 +45,13 @@ function getDistanceInMeters(lat1, lon1, lat2, lon2) {
   return R * c;
 }
 
+function formatDistanceLabel(distanceMeters) {
+  if (distanceMeters >= 1000) {
+    return `estás a ${(distanceMeters / 1000).toFixed(1)} km`;
+  }
+  return `estás a ${Math.round(distanceMeters)} m`;
+}
+
 function getCdmxTodayString() {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Mexico_City',
@@ -130,6 +137,7 @@ export default function StudioDetail() {
   const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState(null);
+  const [userRole, setUserRole] = useState('user');
 
   // Modal de registro / login para acciones de comunidad
   const [authPrompt, setAuthPrompt] = useState(null); // null | 'passport' | 'review'
@@ -176,7 +184,9 @@ export default function StudioDetail() {
       setVisitedToday(entries.some((e) => e.visited_date === todayCdmx));
       setMonthVisits(
         entries.filter(
-          (e) => typeof e.visited_date === 'string' && e.visited_date.startsWith(currentMonth)
+          (e) =>
+            typeof e.visited_date === 'string' &&
+            e.visited_date.startsWith(currentMonth)
         ).length
       );
     }
@@ -213,16 +223,19 @@ export default function StudioDetail() {
         setUserId(session.user.id);
         const { data: profile } = await supabase
           .from('profiles')
-          .select('top4, name')
+          .select('top4, name, role')
           .eq('id', session.user.id)
           .single();
 
         if (profile) {
+          setUserRole(profile.role || 'user');
           if (profile.name && !authorName) {
             setAuthorName(profile.name);
           }
           if (Array.isArray(profile.top4)) {
-            savedTop4 = Array.from(new Set([...profile.top4, ...savedTop4])).slice(0, 4);
+            savedTop4 = Array.from(
+              new Set([...profile.top4, ...savedTop4])
+            ).slice(0, 4);
             localStorage.setItem('fitco_top4', JSON.stringify(savedTop4));
           }
         }
@@ -230,6 +243,7 @@ export default function StudioDetail() {
         await refreshStudioPassport(session.user.id, studioData.id);
       } else {
         setUserId(null);
+        setUserRole('user');
         setVisitCount(0);
         setMonthVisits(0);
         setVisitedToday(false);
@@ -257,10 +271,13 @@ export default function StudioDetail() {
     if (!studio || !userId) return;
 
     const todayCdmx = getCdmxTodayString();
+    const isDemoEntry = userRole === 'demo_user';
+
     const { error } = await supabase.from('passport_entries').insert({
       user_id: userId,
       studio_id: studio.id,
       visited_date: todayCdmx,
+      is_demo: isDemoEntry,
     });
 
     setCheckingIn(false);
@@ -268,7 +285,7 @@ export default function StudioDetail() {
     if (error) {
       if (error.code === '23505') {
         setVisitedToday(true);
-        alert('Ya registraste tu visita de hoy en este estudio. ¡Vuelve mañana!');
+        alert('No se puede hacer check in más que 1 vez al día');
       } else {
         alert('No se pudo registrar el check-in: ' + error.message);
       }
@@ -276,6 +293,7 @@ export default function StudioDetail() {
     }
 
     await refreshStudioPassport(userId, studio.id);
+    alert('Check in Realizado con Éxito');
   }
 
   async function handlePassportCheckIn() {
@@ -287,7 +305,7 @@ export default function StudioDetail() {
     }
 
     if (visitedToday) {
-      alert('Ya hiciste check-in hoy en este estudio. ¡Puedes volver mañana o registrar otro estudio hoy!');
+      alert('No se puede hacer check in más que 1 vez al día');
       return;
     }
 
@@ -317,9 +335,9 @@ export default function StudioDetail() {
         if (distance > 200) {
           setCheckingIn(false);
           alert(
-            `Debes estar cerca de ${studio.name} para hacer check-in (estás a ${Math.round(
+            `Debes estar cerca de ${studio.name} para hacer check-in (${formatDistanceLabel(
               distance
-            )} m).`
+            )}).`
           );
           return;
         }
@@ -482,7 +500,9 @@ export default function StudioDetail() {
   const hasFitpass = Boolean(studio.fitpass_accepted);
 
   const rewardTiers = Array.isArray(studio.monthly_rewards)
-    ? [...studio.monthly_rewards].sort((a, b) => Number(a.checkins) - Number(b.checkins))
+    ? [...studio.monthly_rewards].sort(
+        (a, b) => Number(a.checkins) - Number(b.checkins)
+      )
     : [];
 
   const nextTarget =
@@ -490,7 +510,10 @@ export default function StudioDetail() {
     rewardTiers[rewardTiers.length - 1];
 
   const progressMax = nextTarget ? Math.max(1, Number(nextTarget.checkins)) : 10;
-  const rewardProgressPct = Math.min(100, Math.round((monthVisits / progressMax) * 100));
+  const rewardProgressPct = Math.min(
+    100,
+    Math.round((monthVisits / progressMax) * 100)
+  );
 
   const claimMailto = `mailto:hola@orzaguide.com?subject=${encodeURIComponent(
     `Reclamar perfil: ${studio.name}`
@@ -618,7 +641,8 @@ export default function StudioDetail() {
               <div>
                 <div className="flex justify-between text-[11px] text-navy/65 mb-1">
                   <span>
-                    Siguiente meta: {nextTarget?.checkins} check-ins ({nextTarget?.reward})
+                    Siguiente meta: {nextTarget?.checkins} check-ins (
+                    {nextTarget?.reward})
                   </span>
                   <span className="font-semibold text-navy">
                     {monthVisits}/{nextTarget?.checkins}
@@ -663,7 +687,9 @@ export default function StudioDetail() {
                         disabled={redeemingThreshold === threshold}
                         className="text-[11px] font-semibold px-3 py-1.5 rounded-xl bg-coral text-white hover:opacity-95 transition shrink-0 disabled:opacity-50"
                       >
-                        {redeemingThreshold === threshold ? 'Canjeando...' : 'Canjear'}
+                        {redeemingThreshold === threshold
+                          ? 'Canjeando...'
+                          : 'Canjear'}
                       </button>
                     ) : (
                       <span className="text-[11px] font-medium px-2.5 py-1 rounded-lg bg-white text-navy/55 border border-navy/10 shrink-0">
@@ -685,7 +711,9 @@ export default function StudioDetail() {
             <p className="text-[10px] uppercase tracking-[0.18em] text-navy/45 font-semibold mb-1.5 flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-coral" /> El Vibe
             </p>
-            <p className="text-sm text-navy/85 leading-relaxed">{studio.style_vibe}</p>
+            <p className="text-sm text-navy/85 leading-relaxed">
+              {studio.style_vibe}
+            </p>
           </div>
         )}
 
@@ -704,7 +732,8 @@ export default function StudioDetail() {
                 <span className="font-semibold text-navy">Wellhub</span>
                 {hasWellhub ? (
                   <span className="flex items-center gap-1 text-navy font-semibold bg-navy/10 px-2 py-0.5 rounded-full">
-                    <CheckCircle2 className="w-3 h-3 text-navy" /> {studio.wellhub_tier}
+                    <CheckCircle2 className="w-3 h-3 text-navy" />{' '}
+                    {studio.wellhub_tier}
                   </span>
                 ) : (
                   <span className="flex items-center gap-1 text-navy/40">
@@ -713,7 +742,9 @@ export default function StudioDetail() {
                 )}
               </div>
               {studio.wellhub_rules && (
-                <p className="text-navy/70 leading-relaxed">{studio.wellhub_rules}</p>
+                <p className="text-navy/70 leading-relaxed">
+                  {studio.wellhub_rules}
+                </p>
               )}
             </div>
 
@@ -722,7 +753,8 @@ export default function StudioDetail() {
                 <span className="font-semibold text-navy">TotalPass</span>
                 {hasTotalPass ? (
                   <span className="flex items-center gap-1 text-navy font-semibold bg-sky/40 px-2 py-0.5 rounded-full">
-                    <CheckCircle2 className="w-3 h-3 text-navy" /> {studio.totalpass_tier}
+                    <CheckCircle2 className="w-3 h-3 text-navy" />{' '}
+                    {studio.totalpass_tier}
                   </span>
                 ) : (
                   <span className="flex items-center gap-1 text-navy/40">
@@ -731,7 +763,9 @@ export default function StudioDetail() {
                 )}
               </div>
               {studio.totalpass_rules && (
-                <p className="text-navy/70 leading-relaxed">{studio.totalpass_rules}</p>
+                <p className="text-navy/70 leading-relaxed">
+                  {studio.totalpass_rules}
+                </p>
               )}
             </div>
 
@@ -750,7 +784,9 @@ export default function StudioDetail() {
                 )}
               </div>
               {studio.fitpass_rules && (
-                <p className="text-navy/70 leading-relaxed">{studio.fitpass_rules}</p>
+                <p className="text-navy/70 leading-relaxed">
+                  {studio.fitpass_rules}
+                </p>
               )}
             </div>
           </div>
@@ -760,7 +796,8 @@ export default function StudioDetail() {
               <p className="flex items-start gap-2">
                 <Clock className="w-4 h-4 text-navy/50 shrink-0 mt-0.5" />
                 <span>
-                  <strong className="text-navy">Reserva:</strong> {studio.booking_window}
+                  <strong className="text-navy">Reserva:</strong>{' '}
+                  {studio.booking_window}
                 </span>
               </p>
             )}
@@ -970,7 +1007,9 @@ export default function StudioDetail() {
                       Coach: {rev.coach_name}
                     </p>
                   )}
-                  <p className="text-xs text-navy/80 leading-relaxed">{rev.comment}</p>
+                  <p className="text-xs text-navy/80 leading-relaxed">
+                    {rev.comment}
+                  </p>
                 </div>
               ))}
             </div>
