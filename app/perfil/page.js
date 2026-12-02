@@ -17,6 +17,7 @@ import {
   LogOut,
   Mail,
   Lock,
+  Building2,
 } from 'lucide-react';
 
 const MEMBERSHIPS = ['Wellhub', 'TotalPass', 'Fitpass', 'Directo / Varias'];
@@ -52,6 +53,7 @@ export default function PerfilPage() {
   const [membership, setMembership] = useState('Wellhub');
   const [homeZone, setHomeZone] = useState('Polanco');
   const [role, setRole] = useState('user');
+  const [ownedStudiosCount, setOwnedStudiosCount] = useState(0);
   const [passportCount, setPassportCount] = useState(0);
   const [top4Count, setTop4Count] = useState(0);
   const [saved, setSaved] = useState(false);
@@ -70,27 +72,55 @@ export default function PerfilPage() {
       data: { session },
     } = await supabase.auth.getSession();
 
-    const passport = JSON.parse(localStorage.getItem('fitco_passport') || '[]');
     const top4 = JSON.parse(localStorage.getItem('fitco_top4') || '[]');
-    setPassportCount(passport.length);
     setTop4Count(top4.length);
 
     if (session?.user) {
       setUser(session.user);
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', session.user.id)
-        .single();
 
-      if (profile) {
-        setName(profile.name || '');
-        setMembership(profile.membership || 'Wellhub');
-        setHomeZone(profile.home_zone || 'Polanco');
-        setRole(profile.role || 'user');
+      const [profileRes, entriesRes, ownedRes] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', session.user.id)
+          .single(),
+        supabase
+          .from('passport_entries')
+          .select('studio_id')
+          .eq('user_id', session.user.id),
+        supabase
+          .from('studios')
+          .select('id', { count: 'exact', head: true })
+          .eq('owner_id', session.user.id),
+      ]);
+
+      if (profileRes.data) {
+        setName(profileRes.data.name || '');
+        setMembership(profileRes.data.membership || 'Wellhub');
+        setHomeZone(profileRes.data.home_zone || 'Polanco');
+        setRole(profileRes.data.role || 'user');
+        if (Array.isArray(profileRes.data.top4)) {
+          const mergedTop4 = Array.from(
+            new Set([...profileRes.data.top4, ...top4])
+          ).slice(0, 4);
+          setTop4Count(mergedTop4.length);
+        }
       }
+
+      if (entriesRes.data) {
+        const uniqueStudios = new Set(
+          entriesRes.data.map((e) => e.studio_id).filter(Boolean)
+        );
+        setPassportCount(uniqueStudios.size);
+      } else {
+        setPassportCount(0);
+      }
+
+      setOwnedStudiosCount(ownedRes.count || 0);
     } else {
       setUser(null);
+      setPassportCount(0);
+      setOwnedStudiosCount(0);
     }
     setLoading(false);
   }
@@ -213,6 +243,8 @@ export default function PerfilPage() {
     await supabase.auth.signOut();
     setUser(null);
     setRole('user');
+    setOwnedStudiosCount(0);
+    setPassportCount(0);
   }
 
   const initials = name.trim()
@@ -391,7 +423,7 @@ export default function PerfilPage() {
           {role === 'admin' && (
             <Link
               href="/admin"
-              className="mb-5 flex items-center justify-between p-4 rounded-2xl bg-coral text-white shadow-sm"
+              className="mb-3.5 flex items-center justify-between p-4 rounded-2xl bg-coral text-white shadow-sm"
             >
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center">
@@ -402,11 +434,34 @@ export default function PerfilPage() {
                     Panel Maestro (Admin)
                   </p>
                   <p className="text-[11px] text-white/85">
-                    Estadísticas, usuarios y moderación
+                    Estadísticas, estudios y moderación
                   </p>
                 </div>
               </div>
               <ChevronRight className="w-5 h-5" />
+            </Link>
+          )}
+
+          {/* Acceso al Portal de Estudio Aliado (Visible si administra al menos 1 estudio) */}
+          {ownedStudiosCount > 0 && (
+            <Link
+              href="/mi-estudio"
+              className="mb-5 flex items-center justify-between p-4 rounded-2xl bg-white border border-navy/15 text-navy shadow-sm hover:border-navy transition"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-navy/10 text-navy flex items-center justify-center">
+                  <Building2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider">
+                    Administrar mi Estudio
+                  </p>
+                  <p className="text-[11px] text-navy/60">
+                    Configurar promociones mensuales y métricas
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-5 h-5 text-navy/50" />
             </Link>
           )}
 
