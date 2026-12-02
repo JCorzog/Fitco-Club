@@ -58,6 +58,11 @@ export default function AdminPage() {
   const [searchedUsers, setSearchedUsers] = useState(null);
   const [searchingUsers, setSearchingUsers] = useState(false);
 
+  // Estados para selección y guardado explícito de roles
+  const [pendingRoles, setPendingRoles] = useState({});
+  const [savingUserId, setSavingUserId] = useState(null);
+  const [savedUserId, setSavedUserId] = useState(null);
+
   const [reviews, setReviews] = useState([]);
   const [studios, setStudios] = useState([]);
   const [studioQuery, setStudioQuery] = useState('');
@@ -251,30 +256,50 @@ export default function AdminPage() {
     }
   }
 
-  async function handleChangeUserRole(userId, newRole) {
+  // Guardado explícito de rol al presionar "Guardar"
+  async function handleSaveUserRole(user) {
     if (!isAdmin1) {
       alert('Solo Admin 1 puede modificar roles de usuario.');
       return;
     }
 
+    const selectedRole = pendingRoles[user.id] ?? user.role ?? 'user';
+    if (selectedRole === user.role) return;
+
+    setSavingUserId(user.id);
+    setSavedUserId(null);
+
     const { error } = await supabase
       .from('profiles')
-      .update({ role: newRole })
-      .eq('id', userId);
+      .update({ role: selectedRole })
+      .eq('id', user.id);
+
+    setSavingUserId(null);
 
     if (error) {
-      alert('Error al cambiar rol: ' + error.message);
+      alert('Error al guardar rol: ' + error.message);
       return;
     }
 
     setRecentUsers((prev) =>
-      prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u))
+      prev.map((u) => (u.id === user.id ? { ...u, role: selectedRole } : u))
     );
     if (searchedUsers) {
       setSearchedUsers((prev) =>
-        prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u))
+        prev.map((u) => (u.id === user.id ? { ...u, role: selectedRole } : u))
       );
     }
+    setPendingRoles((prev) => {
+      const copy = { ...prev };
+      delete copy[user.id];
+      return copy;
+    });
+
+    setSavedUserId(user.id);
+    setTimeout(() => {
+      setSavedUserId((curr) => (curr === user.id ? null : curr));
+    }, 2500);
+
     await refreshAuditLogs();
   }
 
@@ -495,6 +520,7 @@ export default function AdminPage() {
 
   return (
     <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-16">
+      {/* Header */}
       <header className="mb-5">
         <Link
           href="/perfil"
@@ -520,6 +546,7 @@ export default function AdminPage() {
         </h1>
       </header>
 
+      {/* Filtro Auditoría: Reales vs Fake/Demo */}
       <div className="flex items-center justify-between bg-white rounded-2xl p-2 border border-navy/10 mb-3">
         <span className="text-[11px] font-semibold text-navy/70 pl-2">
           Datos Check-ins:
@@ -545,6 +572,7 @@ export default function AdminPage() {
         </div>
       </div>
 
+      {/* Tarjetas de Estadísticas */}
       <div className="grid grid-cols-3 gap-2.5 mb-5">
         <div className="bg-navy text-cream rounded-2xl p-3.5">
           <Users className="w-4 h-4 text-coral mb-2" />
@@ -575,6 +603,7 @@ export default function AdminPage() {
         </div>
       </div>
 
+      {/* Selector de Pestaña */}
       <div className="grid grid-cols-4 rounded-xl bg-white p-1 border border-navy/10 mb-4 gap-1">
         <button
           onClick={() => setTab('reviews')}
@@ -610,6 +639,7 @@ export default function AdminPage() {
         </button>
       </div>
 
+      {/* PESTAÑA 1: RESEÑAS */}
       {tab === 'reviews' && (
         reviews.length === 0 ? (
           <div className="bg-white rounded-2xl p-8 text-center border border-navy/5">
@@ -661,6 +691,7 @@ export default function AdminPage() {
         )
       )}
 
+      {/* PESTAÑA 2: ESTUDIOS */}
       {tab === 'studios' && (
         <div className="space-y-3">
           <div className="relative">
@@ -764,6 +795,7 @@ export default function AdminPage() {
         </div>
       )}
 
+      {/* PESTAÑA 3: ROLES DE USUARIO + CÓDIGOS DE EMBAJADOR */}
       {tab === 'users' && (
         <div className="space-y-4">
           {isAdmin1 && (
@@ -832,48 +864,87 @@ export default function AdminPage() {
             </button>
           </form>
 
+          {/* Lista de usuarios con selector y botón explícito "Guardar" */}
           <div className="space-y-2.5">
-            {displayedUsers.map((u) => (
-              <div
-                key={u.id}
-                className="bg-white rounded-2xl p-3.5 border border-navy/5 shadow-sm space-y-2"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-navy truncate">
-                      {u.name || 'Sin nombre'}
-                    </p>
-                    <p className="text-[11px] text-navy/55 truncate">{u.email}</p>
-                  </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-navy/10 text-navy shrink-0">
-                    {ROLE_LABELS[u.role] || u.role}
-                  </span>
-                </div>
+            {displayedUsers.map((u) => {
+              const draftRole = pendingRoles[u.id] ?? u.role ?? 'user';
+              const hasChanged = draftRole !== (u.role || 'user');
+              const isSaving = savingUserId === u.id;
+              const isSaved = savedUserId === u.id;
 
-                {isAdmin1 && (
-                  <div className="flex items-center justify-between pt-1 border-t border-navy/5">
-                    <span className="text-[11px] text-navy/55">Asignar perfil:</span>
-                    <select
-                      value={u.role || 'user'}
-                      onChange={(e) => handleChangeUserRole(u.id, e.target.value)}
-                      className="text-xs font-semibold text-navy bg-cream px-2.5 py-1 rounded-lg border border-navy/10 outline-none"
-                    >
-                      <option value="user">Usuario</option>
-                      <option value="ambassador">Embajador</option>
-                      <option value="demo_user">Demo User</option>
-                      <option value="demo_studio">Demo Studio</option>
-                      <option value="auditor">Auditor</option>
-                      <option value="admin_2">Admin 2</option>
-                      <option value="admin_1">Admin 1</option>
-                    </select>
+              return (
+                <div
+                  key={u.id}
+                  className="bg-white rounded-2xl p-3.5 border border-navy/5 shadow-sm space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-navy truncate">
+                        {u.name || 'Sin nombre'}
+                      </p>
+                      <p className="text-[11px] text-navy/55 truncate">{u.email}</p>
+                    </div>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-navy/10 text-navy shrink-0">
+                      {ROLE_LABELS[u.role] || u.role}
+                    </span>
                   </div>
-                )}
-              </div>
-            ))}
+
+                  {isAdmin1 && (
+                    <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-navy/5">
+                      <span className="text-[11px] text-navy/55 shrink-0">
+                        Perfil:
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          value={draftRole}
+                          onChange={(e) =>
+                            setPendingRoles((prev) => ({
+                              ...prev,
+                              [u.id]: e.target.value,
+                            }))
+                          }
+                          className="text-xs font-semibold text-navy bg-cream px-2.5 py-1.5 rounded-lg border border-navy/10 outline-none"
+                        >
+                          <option value="user">Usuario</option>
+                          <option value="ambassador">Embajador</option>
+                          <option value="demo_user">Demo User</option>
+                          <option value="demo_studio">Demo Studio</option>
+                          <option value="auditor">Auditor</option>
+                          <option value="admin_2">Admin 2</option>
+                          <option value="admin_1">Admin 1</option>
+                        </select>
+
+                        <button
+                          type="button"
+                          onClick={() => handleSaveUserRole(u)}
+                          disabled={isSaving || (!hasChanged && !isSaved)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition shrink-0 ${
+                            isSaved
+                              ? 'bg-navy text-cream'
+                              : hasChanged
+                              ? 'bg-coral text-white'
+                              : 'bg-navy/10 text-navy/35 cursor-not-allowed'
+                          }`}
+                        >
+                          {isSaving ? (
+                            '...'
+                          ) : isSaved ? (
+                            <Check className="w-3.5 h-3.5" />
+                          ) : (
+                            'Guardar'
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
 
+      {/* PESTAÑA 4: BITÁCORA INMUTABLE, DOBLE FIRMA Y VOUCHERS */}
       {tab === 'approvals' && (
         <div className="space-y-5">
           <div className="space-y-2">
