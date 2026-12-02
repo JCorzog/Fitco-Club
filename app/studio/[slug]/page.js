@@ -25,6 +25,7 @@ import {
   Mail,
   Lock,
   X,
+  Gift,
 } from 'lucide-react';
 
 function getDistanceInMeters(lat1, lon1, lat2, lon2) {
@@ -51,6 +52,10 @@ function getCdmxTodayString() {
     month: '2-digit',
     day: '2-digit',
   }).format(new Date());
+}
+
+function getCdmxCurrentMonth() {
+  return getCdmxTodayString().slice(0, 7); // Formato 'YYYY-MM'
 }
 
 function getFallbackImage(name = '', disciplines = [], classes = []) {
@@ -131,9 +136,14 @@ export default function StudioDetail() {
 
   // Estado de Passport (bitácora por fecha) y Top 4
   const [visitCount, setVisitCount] = useState(0);
+  const [monthVisits, setMonthVisits] = useState(0);
   const [visitedToday, setVisitedToday] = useState(false);
   const [checkingIn, setCheckingIn] = useState(false);
   const [inTop4, setInTop4] = useState(false);
+
+  // Recompensas mensuales canjeadas en este estudio
+  const [redeemedThresholds, setRedeemedThresholds] = useState([]);
+  const [redeemingThreshold, setRedeemingThreshold] = useState(null);
 
   // Estado del formulario de reseña
   const [showForm, setShowForm] = useState(false);
@@ -146,7 +156,9 @@ export default function StudioDetail() {
   async function refreshStudioPassport(uid, studioId) {
     if (!uid || !studioId) {
       setVisitCount(0);
+      setMonthVisits(0);
       setVisitedToday(false);
+      setRedeemedThresholds([]);
       return;
     }
 
@@ -156,10 +168,28 @@ export default function StudioDetail() {
       .eq('user_id', uid)
       .eq('studio_id', studioId);
 
+    const todayCdmx = getCdmxTodayString();
+    const currentMonth = getCdmxCurrentMonth();
+
     if (entries) {
-      const todayCdmx = getCdmxTodayString();
       setVisitCount(entries.length);
       setVisitedToday(entries.some((e) => e.visited_date === todayCdmx));
+      setMonthVisits(
+        entries.filter(
+          (e) => typeof e.visited_date === 'string' && e.visited_date.startsWith(currentMonth)
+        ).length
+      );
+    }
+
+    const { data: redemptions } = await supabase
+      .from('reward_redemptions')
+      .select('checkin_threshold')
+      .eq('user_id', uid)
+      .eq('studio_id', studioId)
+      .eq('reward_month', currentMonth);
+
+    if (redemptions) {
+      setRedeemedThresholds(redemptions.map((r) => Number(r.checkin_threshold)));
     }
   }
 
@@ -201,7 +231,9 @@ export default function StudioDetail() {
       } else {
         setUserId(null);
         setVisitCount(0);
+        setMonthVisits(0);
         setVisitedToday(false);
+        setRedeemedThresholds([]);
       }
 
       setInTop4(savedTop4.includes(studioData.id));
@@ -302,6 +334,41 @@ export default function StudioDetail() {
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
+  }
+
+  async function handleRedeemReward(tier) {
+    if (!studio || !userId) {
+      setAuthPrompt('passport');
+      return;
+    }
+
+    const threshold = Number(tier.checkins);
+    if (monthVisits < threshold || redeemedThresholds.includes(threshold)) return;
+
+    setRedeemingThreshold(threshold);
+    const currentMonth = getCdmxCurrentMonth();
+
+    const { error } = await supabase.from('reward_redemptions').insert({
+      user_id: userId,
+      studio_id: studio.id,
+      reward_month: currentMonth,
+      checkin_threshold: threshold,
+      reward_title: tier.reward,
+    });
+
+    setRedeemingThreshold(null);
+
+    if (error) {
+      if (error.code === '23505') {
+        setRedeemedThresholds((prev) => [...prev, threshold]);
+      } else {
+        alert('No se pudo registrar el canje: ' + error.message);
+      }
+      return;
+    }
+
+    setRedeemedThresholds((prev) => [...prev, threshold]);
+    alert(`¡Recompensa canjeada: ${tier.reward}! Muéstrala en recepción o barra.`);
   }
 
   async function toggleTop4() {
@@ -414,6 +481,17 @@ export default function StudioDetail() {
   const hasTotalPass = studio.totalpass_tier && studio.totalpass_tier !== 'No';
   const hasFitpass = Boolean(studio.fitpass_accepted);
 
+  const rewardTiers = Array.isArray(studio.monthly_rewards)
+    ? [...studio.monthly_rewards].sort((a, b) => Number(a.checkins) - Number(b.checkins))
+    : [];
+
+  const nextTarget =
+    rewardTiers.find((t) => monthVisits < Number(t.checkins)) ||
+    rewardTiers[rewardTiers.length - 1];
+
+  const progressMax = nextTarget ? Math.max(1, Number(nextTarget.checkins)) : 10;
+  const rewardProgressPct = Math.min(100, Math.round((monthVisits / progressMax) * 100));
+
   const claimMailto = `mailto:hola@orzaguide.com?subject=${encodeURIComponent(
     `Reclamar perfil: ${studio.name}`
   )}&body=${encodeURIComponent(
@@ -517,6 +595,89 @@ export default function StudioDetail() {
             {inTop4 ? 'En tu Top 4 ★' : 'Agregar a Top 4'}
           </button>
         </div>
+
+        {/* Recompensas Mensuales en este Estudio */}
+        {rewardTiers.length > 0 && (
+          <section className="bg-white rounded-2xl p-4 border border-navy/10 shadow-sm space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Gift className="w-4 h-4 text-coral shrink-0" />
+                <h2
+                  className="text-lg font-semibold text-navy leading-none"
+                  style={{ fontFamily: 'var(--font-serif), serif' }}
+                >
+                  Recompensas del mes
+                </h2>
+              </div>
+              <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-cream text-navy">
+                {userId ? `${monthVisits} check-ins este mes` : 'Meta mensual'}
+              </span>
+            </div>
+
+            {userId && (
+              <div>
+                <div className="flex justify-between text-[11px] text-navy/65 mb-1">
+                  <span>
+                    Siguiente meta: {nextTarget?.checkins} check-ins ({nextTarget?.reward})
+                  </span>
+                  <span className="font-semibold text-navy">
+                    {monthVisits}/{nextTarget?.checkins}
+                  </span>
+                </div>
+                <div className="w-full h-1.5 bg-cream rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-coral rounded-full transition-all"
+                    style={{ width: `${rewardProgressPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              {rewardTiers.map((tier) => {
+                const threshold = Number(tier.checkins);
+                const unlocked = Boolean(userId) && monthVisits >= threshold;
+                const alreadyRedeemed = redeemedThresholds.includes(threshold);
+
+                return (
+                  <div
+                    key={threshold}
+                    className="flex items-center justify-between gap-3 p-3 rounded-xl bg-cream/70"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-semibold text-navy/55">
+                        {threshold} check-ins al mes
+                      </p>
+                      <p className="text-xs font-semibold text-navy truncate">
+                        {tier.reward}
+                      </p>
+                    </div>
+
+                    {alreadyRedeemed ? (
+                      <span className="text-[11px] font-semibold px-3 py-1.5 rounded-xl bg-navy/10 text-navy shrink-0">
+                        Canjeado ✓
+                      </span>
+                    ) : unlocked ? (
+                      <button
+                        onClick={() => handleRedeemReward(tier)}
+                        disabled={redeemingThreshold === threshold}
+                        className="text-[11px] font-semibold px-3 py-1.5 rounded-xl bg-coral text-white hover:opacity-95 transition shrink-0 disabled:opacity-50"
+                      >
+                        {redeemingThreshold === threshold ? 'Canjeando...' : 'Canjear'}
+                      </button>
+                    ) : (
+                      <span className="text-[11px] font-medium px-2.5 py-1 rounded-lg bg-white text-navy/55 border border-navy/10 shrink-0">
+                        {userId
+                          ? `Faltan ${Math.max(0, threshold - monthVisits)}`
+                          : 'Bloqueado'}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* Vibe / Estilo */}
         {studio.style_vibe && (
