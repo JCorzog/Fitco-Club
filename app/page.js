@@ -15,6 +15,7 @@ import {
   X,
   Flame,
   PawPrint,
+  Navigation,
 } from 'lucide-react';
 
 const TIERS_BY_APP = {
@@ -42,6 +43,28 @@ const QUICK_AMENITIES = [
   'Lockers',
   'Sala Infrarroja',
 ];
+
+function getDistanceKm(lat1, lon1, lat2, lon2) {
+  const R = 6371; // Radio de la Tierra en km
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+function formatDistance(km) {
+  if (km == null) return null;
+  if (km < 1) {
+    return `${Math.round(km * 1000)} m`;
+  }
+  return `${km.toFixed(1)} km`;
+}
 
 function getFallbackImage(name = '', disciplines = [], classes = []) {
   const text = [name, ...(disciplines || []), ...(classes || [])]
@@ -114,6 +137,12 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
 
+  // Geolocalización y orden por cercanía
+  const [userLocation, setUserLocation] = useState(null);
+  const [sortByNear, setSortByNear] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState('');
+
   // Filtros principales
   const [zone, setZone] = useState('Todas');
   const [appFilter, setAppFilter] = useState('Todas'); // Todas | Wellhub | TotalPass | Fitpass | Ninguna
@@ -139,6 +168,44 @@ export default function Home() {
     fetchStudios();
   }, []);
 
+  const handleToggleNearby = () => {
+    setLocationError('');
+
+    // Si ya está activo, lo desactiva
+    if (sortByNear) {
+      setSortByNear(false);
+      return;
+    }
+
+    // Si ya tenemos ubicación en memoria, solo activa el ordenamiento
+    if (userLocation) {
+      setSortByNear(true);
+      return;
+    }
+
+    if (!navigator.geolocation) {
+      setLocationError('Tu navegador no soporta geolocalización.');
+      return;
+    }
+
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserLocation({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+        });
+        setSortByNear(true);
+        setLocating(false);
+      },
+      () => {
+        setLocationError('Activa el permiso de ubicación para ver estudios cercanos.');
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
   const zones = [...new Set(studios.map((s) => s.zone).filter(Boolean))].sort();
 
   const handleAppChange = (val) => {
@@ -161,6 +228,8 @@ export default function Home() {
     setSelectedDiscipline('');
     setSelectedAmenities([]);
     setPetFriendlyOnly(false);
+    setSortByNear(false);
+    setLocationError('');
   };
 
   const advancedCount =
@@ -174,67 +243,87 @@ export default function Home() {
     appFilter !== 'Todas' ||
     tierFilter !== 'Todos' ||
     advancedCount > 0 ||
+    sortByNear ||
     search.trim() !== '';
 
-  const filtered = studios.filter((s) => {
-    const q = search.toLowerCase();
-    const matchSearch =
-      !q ||
-      s.name.toLowerCase().includes(q) ||
-      (s.disciplines || []).some((d) => d.toLowerCase().includes(q)) ||
-      (s.classes || []).some((c) => c.toLowerCase().includes(q));
-
-    const matchZone = zone === 'Todas' || s.zone === zone;
-
-    let matchApp = true;
-    if (appFilter === 'Wellhub') {
-      matchApp = s.wellhub_tier && s.wellhub_tier !== 'No';
-      if (matchApp && tierFilter !== 'Todos') matchApp = s.wellhub_tier === tierFilter;
-    } else if (appFilter === 'TotalPass') {
-      matchApp = s.totalpass_tier && s.totalpass_tier !== 'No';
-      if (matchApp && tierFilter !== 'Todos') matchApp = s.totalpass_tier === tierFilter;
-    } else if (appFilter === 'Fitpass') {
-      matchApp = Boolean(s.fitpass_accepted);
-      if (matchApp && tierFilter !== 'Todos') matchApp = s.fitpass_tier === tierFilter;
-    } else if (appFilter === 'Ninguna') {
-      matchApp =
-        (!s.wellhub_tier || s.wellhub_tier === 'No') &&
-        (!s.totalpass_tier || s.totalpass_tier === 'No') &&
-        !s.fitpass_accepted;
-    }
-
-    const matchIntensity =
-      minIntensity === 0 || (s.intensity_level || 0) >= minIntensity;
-
-    const matchDiscipline =
-      !selectedDiscipline ||
-      (s.disciplines || []).some((d) =>
-        d.toLowerCase().includes(selectedDiscipline.toLowerCase())
-      ) ||
-      (s.classes || []).some((c) =>
-        c.toLowerCase().includes(selectedDiscipline.toLowerCase())
-      );
-
-    const matchAmenities =
-      selectedAmenities.length === 0 ||
-      selectedAmenities.every((req) =>
-        (s.amenities || []).some((a) =>
-          a.toLowerCase().includes(req.toLowerCase())
-        )
-      );
-
-    const matchPet = !petFriendlyOnly || Boolean(s.pet_friendly);
-
-    return (
-      matchSearch &&
-      matchZone &&
-      matchApp &&
-      matchIntensity &&
-      matchDiscipline &&
-      matchAmenities &&
-      matchPet
-    );
+  // Enriquecer con distancia si hay ubicación del usuario
+  const studiosWithDistance = studios.map((s) => {
+    const distanceKm =
+      userLocation && s.lat != null && s.lng != null
+        ? getDistanceKm(userLocation.lat, userLocation.lng, s.lat, s.lng)
+        : null;
+    return { ...s, distanceKm };
   });
+
+  const filtered = studiosWithDistance
+    .filter((s) => {
+      const q = search.toLowerCase();
+      const matchSearch =
+        !q ||
+        s.name.toLowerCase().includes(q) ||
+        (s.disciplines || []).some((d) => d.toLowerCase().includes(q)) ||
+        (s.classes || []).some((c) => c.toLowerCase().includes(q));
+
+      const matchZone = zone === 'Todas' || s.zone === zone;
+
+      let matchApp = true;
+      if (appFilter === 'Wellhub') {
+        matchApp = s.wellhub_tier && s.wellhub_tier !== 'No';
+        if (matchApp && tierFilter !== 'Todos') matchApp = s.wellhub_tier === tierFilter;
+      } else if (appFilter === 'TotalPass') {
+        matchApp = s.totalpass_tier && s.totalpass_tier !== 'No';
+        if (matchApp && tierFilter !== 'Todos') matchApp = s.totalpass_tier === tierFilter;
+      } else if (appFilter === 'Fitpass') {
+        matchApp = Boolean(s.fitpass_accepted);
+        if (matchApp && tierFilter !== 'Todos') matchApp = s.fitpass_tier === tierFilter;
+      } else if (appFilter === 'Ninguna') {
+        matchApp =
+          (!s.wellhub_tier || s.wellhub_tier === 'No') &&
+          (!s.totalpass_tier || s.totalpass_tier === 'No') &&
+          !s.fitpass_accepted;
+      }
+
+      const matchIntensity =
+        minIntensity === 0 || (s.intensity_level || 0) >= minIntensity;
+
+      const matchDiscipline =
+        !selectedDiscipline ||
+        (s.disciplines || []).some((d) =>
+          d.toLowerCase().includes(selectedDiscipline.toLowerCase())
+        ) ||
+        (s.classes || []).some((c) =>
+          c.toLowerCase().includes(selectedDiscipline.toLowerCase())
+        );
+
+      const matchAmenities =
+        selectedAmenities.length === 0 ||
+        selectedAmenities.every((req) =>
+          (s.amenities || []).some((a) =>
+            a.toLowerCase().includes(req.toLowerCase())
+          )
+        );
+
+      const matchPet = !petFriendlyOnly || Boolean(s.pet_friendly);
+
+      return (
+        matchSearch &&
+        matchZone &&
+        matchApp &&
+        matchIntensity &&
+        matchDiscipline &&
+        matchAmenities &&
+        matchPet
+      );
+    })
+    .sort((a, b) => {
+      if (sortByNear && userLocation) {
+        if (a.distanceKm == null && b.distanceKm == null) return 0;
+        if (a.distanceKm == null) return 1;
+        if (b.distanceKm == null) return -1;
+        return a.distanceKm - b.distanceKm;
+      }
+      return 0; // Mantiene el orden original por avg_rating
+    });
 
   const availableTiers = TIERS_BY_APP[appFilter] || [];
 
@@ -290,6 +379,20 @@ export default function Home() {
           }`}
         >
           Todos
+        </button>
+
+        {/* Botón Cerca de mí */}
+        <button
+          onClick={handleToggleNearby}
+          disabled={locating}
+          className={`flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium whitespace-nowrap transition shrink-0 ${
+            sortByNear
+              ? 'bg-coral text-white'
+              : 'bg-white text-navy border border-navy/15'
+          }`}
+        >
+          <Navigation className="w-3 h-3" />
+          {locating ? 'Ubicando...' : 'Cerca de mí'}
         </button>
 
         {/* Dropdown Ubicación */}
@@ -366,6 +469,16 @@ export default function Home() {
         </button>
       </div>
 
+      {/* Aviso sutil si falla la ubicación */}
+      {locationError && (
+        <div className="mb-3 px-3.5 py-2.5 rounded-xl bg-coral/10 text-coral text-xs flex items-center justify-between gap-2">
+          <span>{locationError}</span>
+          <button onClick={() => setLocationError('')}>
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Lista de Estudios */}
       {loading ? (
         <p className="text-center text-sm text-navy/50 py-12">Cargando estudios...</p>
@@ -381,97 +494,107 @@ export default function Home() {
         </div>
       ) : (
         <div className="space-y-4">
-          {filtered.map((studio) => (
-            <Link
-              href={`/studio/${studio.slug}`}
-              key={studio.id}
-              className="block bg-white rounded-2xl overflow-hidden border border-navy/5 shadow-sm hover:shadow-md transition"
-            >
-              {/* Foto / Portada del Estudio */}
-              <div className="relative h-36 w-full bg-gradient-to-br from-navy via-navy/90 to-sky/80">
-                <img
-                  src={
-                    studio.image_url ||
-                    getFallbackImage(studio.name, studio.disciplines, studio.classes)
-                  }
-                  alt={studio.name}
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-navy/65 via-transparent to-transparent" />
+          {filtered.map((studio) => {
+            const distanceLabel = formatDistance(studio.distanceKm);
 
-                {/* Rating flotante */}
-                <div className="absolute top-3 right-3 flex items-center gap-1 bg-cream/95 backdrop-blur px-2.5 py-1 rounded-full shadow-sm">
-                  <Star className="w-3.5 h-3.5 fill-coral text-coral" />
-                  <span className="text-xs font-bold text-navy">
-                    {studio.avg_rating > 0 ? studio.avg_rating : 'New'}
-                  </span>
-                </div>
+            return (
+              <Link
+                href={`/studio/${studio.slug}`}
+                key={studio.id}
+                className="block bg-white rounded-2xl overflow-hidden border border-navy/5 shadow-sm hover:shadow-md transition"
+              >
+                {/* Foto / Portada del Estudio */}
+                <div className="relative h-36 w-full bg-gradient-to-br from-navy via-navy/90 to-sky/80">
+                  <img
+                    src={
+                      studio.image_url ||
+                      getFallbackImage(studio.name, studio.disciplines, studio.classes)
+                    }
+                    alt={studio.name}
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-navy/65 via-transparent to-transparent" />
 
-                {/* Exigencia flotante */}
-                {studio.intensity_level && (
-                  <div className="absolute top-3 left-3 flex items-center gap-1 bg-navy/80 backdrop-blur text-cream px-2.5 py-1 rounded-full text-[11px] font-medium">
-                    <Flame className="w-3 h-3 text-coral" />
-                    {studio.intensity_level}/5
+                  {/* Rating flotante */}
+                  <div className="absolute top-3 right-3 flex items-center gap-1 bg-cream/95 backdrop-blur px-2.5 py-1 rounded-full shadow-sm">
+                    <Star className="w-3.5 h-3.5 fill-coral text-coral" />
+                    <span className="text-xs font-bold text-navy">
+                      {studio.avg_rating > 0 ? studio.avg_rating : 'New'}
+                    </span>
                   </div>
-                )}
 
-                {/* Logo del Estudio en esquina inferior izquierda */}
-                <div className="absolute bottom-3 left-3">
-                  <StudioLogo studio={studio} />
-                </div>
-              </div>
+                  {/* Exigencia flotante */}
+                  {studio.intensity_level && (
+                    <div className="absolute top-3 left-3 flex items-center gap-1 bg-navy/80 backdrop-blur text-cream px-2.5 py-1 rounded-full text-[11px] font-medium">
+                      <Flame className="w-3 h-3 text-coral" />
+                      {studio.intensity_level}/5
+                    </div>
+                  )}
 
-              {/* Contenido de la Tarjeta */}
-              <div className="p-4">
-                <div className="flex justify-between items-start gap-2 mb-1.5">
-                  <div>
-                    <h2 className="font-semibold text-base text-navy leading-snug">
-                      {studio.name}
-                    </h2>
-                    <p className="text-xs text-navy/60 flex items-center gap-1 mt-0.5">
-                      <MapPin className="w-3 h-3 shrink-0" /> {studio.zone}
-                    </p>
+                  {/* Logo del Estudio en esquina inferior izquierda */}
+                  <div className="absolute bottom-3 left-3">
+                    <StudioLogo studio={studio} />
                   </div>
-                  {studio.price_from && (
-                    <span className="text-[11px] font-medium text-navy/60 whitespace-nowrap">
-                      Desde ${studio.price_from}
-                    </span>
-                  )}
                 </div>
 
-                {/* Disciplinas */}
-                <div className="flex flex-wrap gap-1.5 my-3">
-                  {(studio.disciplines || []).slice(0, 4).map((d) => (
-                    <span
-                      key={d}
-                      className="text-[11px] px-2.5 py-0.5 rounded-md bg-cream text-navy/80 font-medium"
-                    >
-                      {d}
-                    </span>
-                  ))}
-                </div>
+                {/* Contenido de la Tarjeta */}
+                <div className="p-4">
+                  <div className="flex justify-between items-start gap-2 mb-1.5">
+                    <div>
+                      <h2 className="font-semibold text-base text-navy leading-snug">
+                        {studio.name}
+                      </h2>
+                      <p className="text-xs text-navy/60 flex items-center gap-1 mt-0.5 flex-wrap">
+                        <MapPin className="w-3 h-3 shrink-0" />
+                        <span>{studio.zone}</span>
+                        {distanceLabel && (
+                          <span className="text-coral font-medium">
+                            · a {distanceLabel}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    {studio.price_from && (
+                      <span className="text-[11px] font-medium text-navy/60 whitespace-nowrap">
+                        Desde ${studio.price_from}
+                      </span>
+                    )}
+                  </div>
 
-                {/* Badges de Membresías */}
-                <div className="flex flex-wrap gap-1.5 pt-2.5 border-t border-navy/5 text-[11px]">
-                  {studio.wellhub_tier && studio.wellhub_tier !== 'No' && (
-                    <span className="px-2 py-0.5 rounded bg-navy/5 text-navy font-medium">
-                      Wellhub · {studio.wellhub_tier}
-                    </span>
-                  )}
-                  {studio.totalpass_tier && studio.totalpass_tier !== 'No' && (
-                    <span className="px-2 py-0.5 rounded bg-sky/30 text-navy font-medium">
-                      TotalPass · {studio.totalpass_tier}
-                    </span>
-                  )}
-                  {studio.fitpass_accepted && (
-                    <span className="px-2 py-0.5 rounded bg-coral/15 text-coral font-medium">
-                      Fitpass · {studio.fitpass_tier || '✓'}
-                    </span>
-                  )}
+                  {/* Disciplinas */}
+                  <div className="flex flex-wrap gap-1.5 my-3">
+                    {(studio.disciplines || []).slice(0, 4).map((d) => (
+                      <span
+                        key={d}
+                        className="text-[11px] px-2.5 py-0.5 rounded-md bg-cream text-navy/80 font-medium"
+                      >
+                        {d}
+                      </span>
+                    ))}
+                  </div>
+
+                  {/* Badges de Membresías */}
+                  <div className="flex flex-wrap gap-1.5 pt-2.5 border-t border-navy/5 text-[11px]">
+                    {studio.wellhub_tier && studio.wellhub_tier !== 'No' && (
+                      <span className="px-2 py-0.5 rounded bg-navy/5 text-navy font-medium">
+                        Wellhub · {studio.wellhub_tier}
+                      </span>
+                    )}
+                    {studio.totalpass_tier && studio.totalpass_tier !== 'No' && (
+                      <span className="px-2 py-0.5 rounded bg-sky/30 text-navy font-medium">
+                        TotalPass · {studio.totalpass_tier}
+                      </span>
+                    )}
+                    {studio.fitpass_accepted && (
+                      <span className="px-2 py-0.5 rounded bg-coral/15 text-coral font-medium">
+                        Fitpass · {studio.fitpass_tier || '✓'}
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
-            </Link>
-          ))}
+              </Link>
+            );
+          })}
         </div>
       )}
 
