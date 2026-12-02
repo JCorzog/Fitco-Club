@@ -16,13 +16,42 @@ import {
   Check,
   Gift,
   UserX,
+  CheckCircle2,
+  XCircle,
+  Ticket,
+  Eye,
+  Stamp,
 } from 'lucide-react';
+
+const ROLE_LABELS = {
+  user: 'Usuario',
+  studio_owner: 'Dueño Estudio',
+  ambassador: 'Embajador',
+  demo_user: 'Demo User',
+  demo_studio: 'Demo Studio',
+  auditor: 'Auditor',
+  admin_2: 'Admin 2',
+  admin_1: 'Admin 1',
+  admin: 'Admin 1',
+};
 
 export default function AdminPage() {
   const [authorized, setAuthorized] = useState(false);
+  const [myRole, setMyRole] = useState(null);
+  const [myUserId, setMyUserId] = useState(null);
   const [loading, setLoading] = useState(true);
+
+  // Estadísticas y filtro Reales vs Fake
+  const [auditFilter, setAuditFilter] = useState('real'); // 'real' | 'demo' | 'all'
   const [usersCount, setUsersCount] = useState(0);
+  const [checkinsCount, setCheckinsCount] = useState(0);
+
+  // Datos principales
   const [recentUsers, setRecentUsers] = useState([]);
+  const [userSearchQuery, setUserSearchQuery] = useState('');
+  const [searchedUsers, setSearchedUsers] = useState(null);
+  const [searchingUsers, setSearchingUsers] = useState(false);
+
   const [reviews, setReviews] = useState([]);
   const [studios, setStudios] = useState([]);
   const [studioQuery, setStudioQuery] = useState('');
@@ -30,7 +59,33 @@ export default function AdminPage() {
   const [ownerLabels, setOwnerLabels] = useState({});
   const [savingStudioId, setSavingStudioId] = useState(null);
   const [savedStudioId, setSavedStudioId] = useState(null);
-  const [tab, setTab] = useState('reviews'); // 'reviews' | 'users' | 'studios'
+
+  // Doble firma (admin_approvals) y Embajadores
+  const [approvals, setApprovals] = useState([]);
+  const [vouchers, setVouchers] = useState([]);
+  const [voucherEmail, setVoucherEmail] = useState('');
+  const [voucherStudioId, setVoucherStudioId] = useState('');
+  const [voucherDesc, setVoucherDesc] = useState('1 Shake de proteína o clase cortesía');
+  const [creatingVoucher, setCreatingVoucher] = useState(false);
+
+  const [tab, setTab] = useState('reviews'); // 'reviews' | 'users' | 'studios' | 'approvals'
+
+  const isAdmin1 = myRole === 'admin_1' || myRole === 'admin';
+  const isAdmin2 = myRole === 'admin_2';
+  const isAuditor = myRole === 'auditor';
+  const canWrite = isAdmin1 || isAdmin2;
+
+  async function loadCheckinsCount(filterMode) {
+    let query = supabase
+      .from('passport_entries')
+      .select('id', { count: 'exact', head: true });
+
+    if (filterMode === 'real') query = query.eq('is_demo', false);
+    if (filterMode === 'demo') query = query.eq('is_demo', true);
+
+    const { count } = await query;
+    setCheckinsCount(count || 0);
+  }
 
   async function loadAdminData() {
     setLoading(true);
@@ -44,27 +99,38 @@ export default function AdminPage() {
       return;
     }
 
+    setMyUserId(session.user.id);
+
     const { data: myProfile } = await supabase
       .from('profiles')
       .select('role')
       .eq('id', session.user.id)
       .single();
 
-    if (myProfile?.role !== 'admin') {
+    const allowedRoles = ['admin_1', 'admin_2', 'auditor', 'admin'];
+    if (!myProfile?.role || !allowedRoles.includes(myProfile.role)) {
       setAuthorized(false);
       setLoading(false);
       return;
     }
 
+    setMyRole(myProfile.role);
     setAuthorized(true);
 
-    const [usersCountRes, recentUsersRes, reviewsRes, studiosRes] = await Promise.all([
+    const [
+      usersCountRes,
+      recentUsersRes,
+      reviewsRes,
+      studiosRes,
+      approvalsRes,
+      vouchersRes,
+    ] = await Promise.all([
       supabase.from('profiles').select('id', { count: 'exact', head: true }),
       supabase
         .from('profiles')
         .select('id, name, email, role, membership, home_zone, created_at')
         .order('created_at', { ascending: false })
-        .limit(50),
+        .limit(30),
       supabase
         .from('reviews')
         .select('*, studios(name, slug)')
@@ -73,11 +139,23 @@ export default function AdminPage() {
         .from('studios')
         .select('id, name, slug, zone, owner_id, monthly_rewards')
         .order('name', { ascending: true }),
+      supabase
+        .from('admin_approvals')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(30),
+      supabase
+        .from('ambassador_vouchers')
+        .select('*, profiles:ambassador_id(name, email), studios(name)')
+        .order('expires_at', { ascending: false })
+        .limit(30),
     ]);
 
     setUsersCount(usersCountRes.count || 0);
     if (recentUsersRes.data) setRecentUsers(recentUsersRes.data);
     if (reviewsRes.data) setReviews(reviewsRes.data);
+    if (approvalsRes.data) setApprovals(approvalsRes.data);
+    if (vouchersRes.data) setVouchers(vouchersRes.data);
 
     if (studiosRes.data) {
       setStudios(studiosRes.data);
@@ -101,6 +179,7 @@ export default function AdminPage() {
       }
     }
 
+    await loadCheckinsCount(auditFilter);
     setLoading(false);
   }
 
@@ -108,7 +187,15 @@ export default function AdminPage() {
     loadAdminData();
   }, []);
 
+  useEffect(() => {
+    if (authorized) {
+      loadCheckinsCount(auditFilter);
+    }
+  }, [auditFilter, authorized]);
+
+  // Moderación exclusiva Admin 1
   async function handleDeleteReview(id) {
+    if (!isAdmin1) return;
     const ok = window.confirm('¿Seguro que quieres eliminar esta reseña?');
     if (!ok) return;
 
@@ -120,7 +207,59 @@ export default function AdminPage() {
     }
   }
 
-  async function handleAssignByEmail(studioId) {
+  // Búsqueda escalable de usuarios (>3,000)
+  async function handleSearchUsers(e) {
+    e.preventDefault();
+    const q = userSearchQuery.trim();
+    if (!q) {
+      setSearchedUsers(null);
+      return;
+    }
+
+    setSearchingUsers(true);
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('id, name, email, role, membership, home_zone, created_at')
+      .or(`email.ilike.%${q}%,name.ilike.%${q}%`)
+      .limit(30);
+
+    setSearchingUsers(false);
+    if (!error && data) {
+      setSearchedUsers(data);
+    }
+  }
+
+  // Cambio de rol de usuario (Solo Admin 1 directo)
+  async function handleChangeUserRole(userId, newRole) {
+    if (!isAdmin1) {
+      alert('Solo Admin 1 puede modificar roles de usuario.');
+      return;
+    }
+
+    const { error } = await supabase
+      .from('profiles')
+      .update({ role: newRole })
+      .eq('id', userId);
+
+    if (error) {
+      alert('Error al cambiar rol: ' + error.message);
+      return;
+    }
+
+    setRecentUsers((prev) =>
+      prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u))
+    );
+    if (searchedUsers) {
+      setSearchedUsers((prev) =>
+        prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u))
+      );
+    }
+  }
+
+  // Asignar dueño de estudio (Directo para Admin 1, o cola 50%+50% para Admin 2)
+  async function handleAssignByEmail(studioId, useDualApproval = false) {
+    if (!canWrite) return;
+
     const rawEmail = (emailInputs[studioId] || '').trim().toLowerCase();
     if (!rawEmail) {
       alert('Escribe el correo electrónico del usuario dueño del estudio.');
@@ -142,6 +281,39 @@ export default function AdminPage() {
       return;
     }
 
+    // Si es Admin 2 o si Admin 1 decide enviarlo a doble firma:
+    if (isAdmin2 || useDualApproval) {
+      const { data: newApproval, error: appErr } = await supabase
+        .from('admin_approvals')
+        .insert({
+          action_type: 'assign_studio_owner',
+          target_table: 'studios',
+          target_id: studioId,
+          payload: {
+            owner_id: targetUser.id,
+            owner_email: targetUser.email,
+          },
+          requested_by: myUserId,
+        })
+        .select()
+        .single();
+
+      setSavingStudioId(null);
+
+      if (appErr) {
+        alert('Error al crear solicitud de doble firma: ' + appErr.message);
+        return;
+      }
+
+      if (newApproval) {
+        setApprovals((prev) => [newApproval, ...prev]);
+      }
+      setEmailInputs((prev) => ({ ...prev, [studioId]: '' }));
+      alert('Solicitud enviada (50%). Falta la firma del segundo administrador.');
+      return;
+    }
+
+    // Ejecución directa de Admin 1
     const { error } = await supabase
       .from('studios')
       .update({ owner_id: targetUser.id })
@@ -169,6 +341,10 @@ export default function AdminPage() {
   }
 
   async function handleClearOwner(studioId) {
+    if (!isAdmin1) {
+      alert('Solo Admin 1 puede desvincular dueños directamente.');
+      return;
+    }
     setSavingStudioId(studioId);
     const { error } = await supabase
       .from('studios')
@@ -181,6 +357,83 @@ export default function AdminPage() {
         prev.map((s) => (s.id === studioId ? { ...s, owner_id: null } : s))
       );
     }
+  }
+
+  // Aprobar o rechazar solicitud de doble firma (50% + 50%)
+  async function handleResolveApproval(approvalId, decision) {
+    if (!canWrite) return;
+
+    const { error } = await supabase
+      .from('admin_approvals')
+      .update({
+        status: decision,
+        approved_by: myUserId,
+        resolved_at: new Date().toISOString(),
+      })
+      .eq('id', approvalId);
+
+    if (error) {
+      alert('No se pudo procesar la firma: ' + error.message);
+      return;
+    }
+
+    // Recargar para reflejar cambios disparados por el trigger
+    await loadAdminData();
+  }
+
+  // Generar código descubierto para Embajador
+  async function handleCreateAmbassadorVoucher(e) {
+    e.preventDefault();
+    if (!isAdmin1) return;
+
+    const cleanEmail = voucherEmail.trim().toLowerCase();
+    if (!cleanEmail || !voucherDesc.trim()) {
+      alert('Ingresa el correo del embajador y el beneficio.');
+      return;
+    }
+
+    setCreatingVoucher(true);
+
+    const { data: ambUser } = await supabase
+      .from('profiles')
+      .select('id, name, email')
+      .ilike('email', cleanEmail)
+      .maybeSingle();
+
+    if (!ambUser) {
+      setCreatingVoucher(false);
+      alert('No existe ningún usuario con ese correo.');
+      return;
+    }
+
+    const randomCode = `ORZA-EMB-${Math.floor(1000 + Math.random() * 9000)}`;
+    const expiresAt = new Date();
+    expiresAt.setDate(expiresAt.getDate() + 30);
+
+    const { data: created, error } = await supabase
+      .from('ambassador_vouchers')
+      .insert({
+        ambassador_id: ambUser.id,
+        studio_id: voucherStudioId || null,
+        code: randomCode,
+        benefit_description: voucherDesc.trim(),
+        expires_at: expiresAt.toISOString(),
+      })
+      .select('*, profiles:ambassador_id(name, email), studios(name)')
+      .single();
+
+    setCreatingVoucher(false);
+
+    if (error) {
+      alert('Error al generar código: ' + error.message);
+      return;
+    }
+
+    if (created) {
+      setVouchers((prev) => [created, ...prev]);
+    }
+    setVoucherEmail('');
+    alert(`Código generado: ${randomCode}`);
   }
 
   if (loading) {
@@ -197,7 +450,7 @@ export default function AdminPage() {
         <AlertTriangle className="w-10 h-10 text-coral mx-auto mb-3" />
         <h1 className="text-lg font-semibold text-navy mb-1">Acceso restringido</h1>
         <p className="text-xs text-navy/60 mb-5">
-          Esta sección es exclusiva para administradores de Orza.
+          Esta sección es exclusiva para administradores y auditores de Orza.
         </p>
         <Link
           href="/perfil"
@@ -208,6 +461,9 @@ export default function AdminPage() {
       </main>
     );
   }
+
+  const pendingApprovalsCount = approvals.filter((a) => a.status === 'pending').length;
+  const displayedUsers = searchedUsers !== null ? searchedUsers : recentUsers;
 
   const filteredStudios = studios.filter((s) => {
     const q = studioQuery.trim().toLowerCase();
@@ -222,26 +478,59 @@ export default function AdminPage() {
   return (
     <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-16">
       {/* Header */}
-      <header className="mb-6">
+      <header className="mb-5">
         <Link
           href="/perfil"
           className="inline-flex items-center gap-1.5 text-xs font-medium text-navy/60 mb-3"
         >
           <ArrowLeft className="w-3.5 h-3.5" /> Volver a Perfil
         </Link>
-        <div className="flex items-center gap-2 text-coral text-[10px] font-bold uppercase tracking-[0.2em] mb-1">
-          <Shield className="w-3.5 h-3.5" /> Admin Dashboard
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 text-coral text-[10px] font-bold uppercase tracking-[0.2em]">
+            <Shield className="w-3.5 h-3.5" /> {ROLE_LABELS[myRole] || 'Admin'}
+          </div>
+          {isAuditor && (
+            <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-navy/10 text-navy">
+              <Eye className="w-3 h-3" /> Solo Lectura
+            </span>
+          )}
         </div>
         <h1
-          className="text-3xl font-semibold text-navy leading-none"
+          className="text-3xl font-semibold text-navy leading-none mt-1"
           style={{ fontFamily: 'var(--font-serif), serif' }}
         >
           Panel Maestro
         </h1>
       </header>
 
+      {/* Filtro Auditoría: Reales vs Fake/Demo */}
+      <div className="flex items-center justify-between bg-white rounded-2xl p-2 border border-navy/10 mb-3">
+        <span className="text-[11px] font-semibold text-navy/70 pl-2">
+          Datos Check-ins:
+        </span>
+        <div className="flex gap-1">
+          {[
+            { id: 'real', label: 'Reales' },
+            { id: 'demo', label: 'Fake / Demo' },
+            { id: 'all', label: 'Todos' },
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              onClick={() => setAuditFilter(opt.id)}
+              className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold transition ${
+                auditFilter === opt.id
+                  ? 'bg-coral text-white'
+                  : 'text-navy/60 hover:bg-cream'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Tarjetas de Estadísticas */}
-      <div className="grid grid-cols-3 gap-2.5 mb-6">
+      <div className="grid grid-cols-3 gap-2.5 mb-5">
         <div className="bg-navy text-cream rounded-2xl p-3.5">
           <Users className="w-4 h-4 text-coral mb-2" />
           <p className="text-2xl font-bold leading-none">{usersCount}</p>
@@ -251,12 +540,12 @@ export default function AdminPage() {
         </div>
 
         <div className="bg-white rounded-2xl p-3.5 border border-navy/5 shadow-sm">
-          <MessageSquare className="w-4 h-4 text-coral mb-2" />
+          <Stamp className="w-4 h-4 text-coral mb-2" />
           <p className="text-2xl font-bold text-navy leading-none">
-            {reviews.length}
+            {checkinsCount}
           </p>
           <p className="text-[10px] uppercase tracking-wider text-navy/50 mt-1">
-            Reseñas
+            Check-ins
           </p>
         </div>
 
@@ -272,35 +561,43 @@ export default function AdminPage() {
       </div>
 
       {/* Selector de Pestaña */}
-      <div className="flex rounded-xl bg-white p-1 border border-navy/10 mb-4 gap-1">
+      <div className="grid grid-cols-4 rounded-xl bg-white p-1 border border-navy/10 mb-4 gap-1">
         <button
           onClick={() => setTab('reviews')}
-          className={`flex-1 py-2 rounded-lg text-xs font-semibold transition ${
+          className={`py-2 rounded-lg text-[11px] font-semibold transition ${
             tab === 'reviews' ? 'bg-navy text-cream' : 'text-navy/60'
           }`}
         >
-          Reseñas ({reviews.length})
-        </button>
-        <button
-          onClick={() => setTab('users')}
-          className={`flex-1 py-2 rounded-lg text-xs font-semibold transition ${
-            tab === 'users' ? 'bg-navy text-cream' : 'text-navy/60'
-          }`}
-        >
-          Usuarios ({usersCount})
+          Reseñas
         </button>
         <button
           onClick={() => setTab('studios')}
-          className={`flex-1 py-2 rounded-lg text-xs font-semibold transition ${
+          className={`py-2 rounded-lg text-[11px] font-semibold transition ${
             tab === 'studios' ? 'bg-navy text-cream' : 'text-navy/60'
           }`}
         >
-          Estudios ({studios.length})
+          Estudios
+        </button>
+        <button
+          onClick={() => setTab('users')}
+          className={`py-2 rounded-lg text-[11px] font-semibold transition ${
+            tab === 'users' ? 'bg-navy text-cream' : 'text-navy/60'
+          }`}
+        >
+          Roles/Emb
+        </button>
+        <button
+          onClick={() => setTab('approvals')}
+          className={`py-2 rounded-lg text-[11px] font-semibold transition relative ${
+            tab === 'approvals' ? 'bg-navy text-cream' : 'text-navy/60'
+          }`}
+        >
+          Firmas {pendingApprovalsCount > 0 ? `(${pendingApprovalsCount})` : ''}
         </button>
       </div>
 
-      {/* Contenido por Pestaña */}
-      {tab === 'reviews' ? (
+      {/* PESTAÑA 1: RESEÑAS (Moderación exclusiva Admin 1) */}
+      {tab === 'reviews' && (
         reviews.length === 0 ? (
           <div className="bg-white rounded-2xl p-8 text-center border border-navy/5">
             <p className="text-xs text-navy/55">No hay reseñas publicadas aún.</p>
@@ -325,13 +622,15 @@ export default function AdminPage() {
                       </span>
                     </p>
                   </div>
-                  <button
-                    onClick={() => handleDeleteReview(rev.id)}
-                    className="p-2 rounded-xl bg-coral/10 text-coral hover:bg-coral hover:text-white transition"
-                    title="Eliminar reseña"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {isAdmin1 && (
+                    <button
+                      onClick={() => handleDeleteReview(rev.id)}
+                      className="p-2 rounded-xl bg-coral/10 text-coral hover:bg-coral hover:text-white transition"
+                      title="Eliminar reseña (Solo Admin 1)"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
 
                 {rev.coach_name && (
@@ -347,34 +646,10 @@ export default function AdminPage() {
             ))}
           </div>
         )
-      ) : tab === 'users' ? (
-        <div className="space-y-2.5">
-          {recentUsers.map((u) => (
-            <div
-              key={u.id}
-              className="bg-white rounded-2xl p-4 border border-navy/5 shadow-sm flex items-center justify-between gap-3"
-            >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <p className="text-sm font-semibold text-navy truncate">
-                    {u.name || 'Sin nombre'}
-                  </p>
-                  {u.role === 'admin' && (
-                    <span className="text-[9px] uppercase font-bold px-2 py-0.5 rounded-full bg-coral/15 text-coral">
-                      Admin
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-navy/55 truncate">{u.email}</p>
-                <p className="text-[11px] text-navy/45 mt-0.5">
-                  {u.membership || 'Wellhub'} · {u.home_zone || 'CDMX'}
-                </p>
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        /* Asignación Escalable de Dueños por Correo */
+      )}
+
+      {/* PESTAÑA 2: ESTUDIOS (Asignación directa Admin 1 o Doble Firma Admin 2) */}
+      {tab === 'studios' && (
         <div className="space-y-3">
           <div className="relative">
             <Search className="w-4 h-4 absolute left-3.5 top-3 text-navy/40" />
@@ -419,54 +694,278 @@ export default function AdminPage() {
                       <span className="truncate">
                         Dueño: <strong>{currentOwnerLabel}</strong>
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => handleClearOwner(st.id)}
-                        disabled={savingStudioId === st.id}
-                        className="text-navy/45 hover:text-coral transition shrink-0"
-                        title="Quitar dueño"
-                      >
-                        <UserX className="w-3.5 h-3.5" />
-                      </button>
+                      {isAdmin1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleClearOwner(st.id)}
+                          disabled={savingStudioId === st.id}
+                          className="text-navy/45 hover:text-coral transition shrink-0"
+                          title="Quitar dueño"
+                        >
+                          <UserX className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   )}
 
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="email"
-                      placeholder="Correo del dueño en Orza..."
-                      value={emailInputs[st.id] || ''}
-                      onChange={(e) =>
-                        setEmailInputs((prev) => ({
-                          ...prev,
-                          [st.id]: e.target.value,
-                        }))
-                      }
-                      className="flex-1 min-w-0 px-2.5 py-2 rounded-xl bg-cream/70 border border-navy/10 text-xs text-navy outline-none"
-                    />
+                  {canWrite && (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="email"
+                        placeholder="Correo del dueño en Orza..."
+                        value={emailInputs[st.id] || ''}
+                        onChange={(e) =>
+                          setEmailInputs((prev) => ({
+                            ...prev,
+                            [st.id]: e.target.value,
+                          }))
+                        }
+                        className="flex-1 min-w-0 px-2.5 py-2 rounded-xl bg-cream/70 border border-navy/10 text-xs text-navy outline-none"
+                      />
 
-                    <button
-                      type="button"
-                      onClick={() => handleAssignByEmail(st.id)}
-                      disabled={savingStudioId === st.id}
-                      className={`px-3 py-2 rounded-xl text-xs font-semibold transition shrink-0 ${
-                        savedStudioId === st.id
-                          ? 'bg-navy text-cream'
-                          : 'bg-coral text-white'
-                      }`}
-                    >
-                      {savingStudioId === st.id ? (
-                        '...'
-                      ) : savedStudioId === st.id ? (
-                        <Check className="w-3.5 h-3.5" />
-                      ) : (
-                        'Asignar'
-                      )}
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => handleAssignByEmail(st.id, false)}
+                        disabled={savingStudioId === st.id}
+                        className={`px-3 py-2 rounded-xl text-xs font-semibold transition shrink-0 ${
+                          savedStudioId === st.id
+                            ? 'bg-navy text-cream'
+                            : 'bg-coral text-white'
+                        }`}
+                      >
+                        {savingStudioId === st.id ? (
+                          '...'
+                        ) : savedStudioId === st.id ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : isAdmin2 ? (
+                          'Solicitar (50%)'
+                        ) : (
+                          'Asignar'
+                        )}
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {/* PESTAÑA 3: ROLES DE USUARIO + CÓDIGOS DE EMBAJADOR */}
+      {tab === 'users' && (
+        <div className="space-y-4">
+          {/* Generador de Códigos Descubiertos para Embajadores (Solo Admin 1) */}
+          {isAdmin1 && (
+            <form
+              onSubmit={handleCreateAmbassadorVoucher}
+              className="bg-navy text-cream rounded-2xl p-4 space-y-2.5"
+            >
+              <div className="flex items-center gap-1.5 text-coral text-[10px] font-bold uppercase tracking-wider">
+                <Ticket className="w-3.5 h-3.5" /> Generar Cortesía Embajador
+              </div>
+              <input
+                type="email"
+                placeholder="Correo del embajador..."
+                value={voucherEmail}
+                onChange={(e) => setVoucherEmail(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs text-cream placeholder:text-cream/50 outline-none"
+              />
+              <select
+                value={voucherStudioId}
+                onChange={(e) => setVoucherStudioId(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs text-cream outline-none"
+              >
+                <option value="" className="text-navy">
+                  Válido en cualquier estudio aliado
+                </option>
+                {studios.map((s) => (
+                  <option key={s.id} value={s.id} className="text-navy">
+                    {s.name} ({s.zone})
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                placeholder="Descripción (ej. 1 Proteína o Clase cortesía)"
+                value={voucherDesc}
+                onChange={(e) => setVoucherDesc(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs text-cream placeholder:text-cream/50 outline-none"
+              />
+              <button
+                type="submit"
+                disabled={creatingVoucher}
+                className="w-full py-2 rounded-xl bg-coral text-white text-xs font-semibold"
+              >
+                {creatingVoucher ? 'Generando...' : 'Crear código descubierto'}
+              </button>
+            </form>
+          )}
+
+          {/* Buscador escalable de usuarios */}
+          <form onSubmit={handleSearchUsers} className="flex gap-2">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 absolute left-3.5 top-2.5 text-navy/40" />
+              <input
+                type="text"
+                placeholder="Buscar usuario por correo o nombre..."
+                value={userSearchQuery}
+                onChange={(e) => setUserSearchQuery(e.target.value)}
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-navy/10 text-xs outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={searchingUsers}
+              className="px-3.5 py-2 rounded-xl bg-navy text-cream text-xs font-semibold"
+            >
+              {searchingUsers ? '...' : 'Buscar'}
+            </button>
+          </form>
+
+          {/* Lista de usuarios y selector de rol */}
+          <div className="space-y-2.5">
+            {displayedUsers.map((u) => (
+              <div
+                key={u.id}
+                className="bg-white rounded-2xl p-3.5 border border-navy/5 shadow-sm space-y-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-navy truncate">
+                      {u.name || 'Sin nombre'}
+                    </p>
+                    <p className="text-[11px] text-navy/55 truncate">{u.email}</p>
+                  </div>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-navy/10 text-navy shrink-0">
+                    {ROLE_LABELS[u.role] || u.role}
+                  </span>
+                </div>
+
+                {isAdmin1 && (
+                  <div className="flex items-center justify-between pt-1 border-t border-navy/5">
+                    <span className="text-[11px] text-navy/55">Asignar perfil:</span>
+                    <select
+                      value={u.role || 'user'}
+                      onChange={(e) => handleChangeUserRole(u.id, e.target.value)}
+                      className="text-xs font-semibold text-navy bg-cream px-2.5 py-1 rounded-lg border border-navy/10 outline-none"
+                    >
+                      <option value="user">Usuario</option>
+                      <option value="ambassador">Embajador</option>
+                      <option value="demo_user">Demo User</option>
+                      <option value="demo_studio">Demo Studio</option>
+                      <option value="auditor">Auditor</option>
+                      <option value="admin_2">Admin 2</option>
+                      <option value="admin_1">Admin 1</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* PESTAÑA 4: COLA DE DOBLE FIRMA (50% + 50%) Y VOUCHERS EMITIDOS */}
+      {tab === 'approvals' && (
+        <div className="space-y-4">
+          <div className="space-y-2.5">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-navy/60">
+              Solicitudes Doble Firma (50% + 50%)
+            </h2>
+            {approvals.length === 0 ? (
+              <div className="bg-white rounded-2xl p-6 text-center border border-navy/5">
+                <p className="text-xs text-navy/55">
+                  No hay solicitudes de autorización registradas.
+                </p>
+              </div>
+            ) : (
+              approvals.map((app) => {
+                const isPending = app.status === 'pending';
+                const canISign = canWrite && isPending && app.requested_by !== myUserId;
+
+                return (
+                  <div
+                    key={app.id}
+                    className="bg-white rounded-2xl p-3.5 border border-navy/5 shadow-sm space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-cream text-navy">
+                        {app.action_type}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                          app.status === 'approved'
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : app.status === 'rejected'
+                            ? 'bg-coral/15 text-coral'
+                            : 'bg-amber-100 text-amber-700'
+                        }`}
+                      >
+                        {app.status === 'pending'
+                          ? '50% Pendiente'
+                          : app.status === 'approved'
+                          ? '100% Aprobado'
+                          : 'Rechazado'}
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-navy/80">
+                      Detalle:{' '}
+                      <strong>
+                        {app.payload?.owner_email || JSON.stringify(app.payload)}
+                      </strong>
+                    </p>
+
+                    {canISign && (
+                      <div className="flex gap-2 pt-1">
+                        <button
+                          onClick={() => handleResolveApproval(app.id, 'approved')}
+                          className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-xl bg-navy text-cream text-xs font-semibold"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Firmar (50%)
+                        </button>
+                        <button
+                          onClick={() => handleResolveApproval(app.id, 'rejected')}
+                          className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-xl bg-coral/15 text-coral text-xs font-semibold"
+                        >
+                          <XCircle className="w-3.5 h-3.5" /> Rechazar
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Historial rápido de códigos de embajador (Auditoría) */}
+          <div className="space-y-2">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-navy/60">
+              Últimos Códigos de Embajador
+            </h2>
+            {vouchers.map((v) => (
+              <div
+                key={v.id}
+                className="bg-white rounded-2xl p-3 border border-navy/5 flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-navy">{v.code}</p>
+                  <p className="text-[11px] text-navy/60 truncate">
+                    {v.profiles?.email} · {v.benefit_description}
+                  </p>
+                </div>
+                <span
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                    v.is_redeemed
+                      ? 'bg-navy/10 text-navy/60'
+                      : 'bg-coral/15 text-coral'
+                  }`}
+                >
+                  {v.is_redeemed ? 'Canjeado' : 'Activo'}
+                </span>
+              </div>
+            ))}
           </div>
         </div>
       )}
