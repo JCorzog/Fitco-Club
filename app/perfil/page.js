@@ -133,7 +133,7 @@ export default function PerfilPage() {
 
       setOwnedStudiosCount(ownedRes.count || 0);
 
-      // Cargar cortesías si es Embajador o Admin 1
+      // Cortesías descubiertas si es Embajador o Admin 1
       if (currentRole === 'ambassador' || currentRole === 'admin_1') {
         const { data: vouchersData } = await supabase
           .from('ambassador_vouchers')
@@ -144,7 +144,7 @@ export default function PerfilPage() {
         if (vouchersData) setVouchers(vouchersData);
       }
 
-      // Cargar lista rápida de estudios si es Demo User
+      // Lista rápida de estudios para simulación si es Demo User
       if (currentRole === 'demo_user') {
         const { data: stList } = await supabase
           .from('studios')
@@ -289,14 +289,12 @@ export default function PerfilPage() {
     setVouchers([]);
   }
 
-  // Copiar código de embajador
   function handleCopyCode(code) {
     navigator.clipboard.writeText(code);
     setCopiedCode(code);
     setTimeout(() => setCopiedCode(null), 2000);
   }
 
-  // Simular Check-in Fake/Demo (Solo role === 'demo_user')
   async function handleSimulateDemoCheckin() {
     if (!user || role !== 'demo_user' || !selectedDemoStudio) return;
     setSimulatingCheckin(true);
@@ -358,7 +356,6 @@ export default function PerfilPage() {
       {loading ? (
         <p className="text-center text-sm text-navy/50 py-16">Cargando perfil...</p>
       ) : !user ? (
-        /* Pantalla de Login / Registro */
         <div className="bg-white rounded-2xl p-5 border border-navy/5 shadow-sm">
           {redirectTo === '/top4' && (
             <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-cream border border-navy/10 text-[11px] text-navy/80">
@@ -490,9 +487,7 @@ export default function PerfilPage() {
           </form>
         </div>
       ) : (
-        /* Perfil del Usuario Logueado */
         <>
-          {/* Acceso Exclusivo Panel Maestro (Admin 1, Admin 2 y Auditor) */}
           {hasAdminAccess && (
             <Link
               href="/admin"
@@ -517,7 +512,6 @@ export default function PerfilPage() {
             </Link>
           )}
 
-          {/* Acceso al Portal de Estudio Aliado o Demo Studio */}
           {(ownedStudiosCount > 0 || role === 'demo_studio') && (
             <Link
               href="/mi-estudio"
@@ -544,7 +538,6 @@ export default function PerfilPage() {
             </Link>
           )}
 
-          {/* Bloque Sandbox para Demo User */}
           {role === 'demo_user' && (
             <div className="mb-4 bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-2.5">
               <div className="flex items-center gap-1.5 text-amber-800 text-[10px] font-bold uppercase tracking-wider">
@@ -578,7 +571,6 @@ export default function PerfilPage() {
             </div>
           )}
 
-          {/* Bloque de Cortesías Descubiertas (Embajador) */}
           {(role === 'ambassador' || vouchers.length > 0) && (
             <div className="mb-5 bg-white rounded-2xl p-4 border border-coral/25 shadow-sm space-y-3">
               <div className="flex items-center justify-between">
@@ -649,7 +641,6 @@ export default function PerfilPage() {
             </div>
           )}
 
-          {/* Tarjeta de Miembro */}
           <div className="bg-navy text-cream rounded-2xl p-5 mb-5 shadow-sm">
             <div className="flex items-center gap-3.5 mb-5">
               <div className="w-12 h-12 rounded-full bg-cream/15 border border-cream/20 flex items-center justify-center text-sm font-semibold tracking-wider">
@@ -704,7 +695,6 @@ export default function PerfilPage() {
             </div>
           </div>
 
-          {/* Preferencias */}
           <form
             onSubmit={handleSaveProfile}
             className="bg-white rounded-2xl p-4 border border-navy/5 shadow-sm space-y-4 mb-5"
@@ -785,7 +775,6 @@ export default function PerfilPage() {
         </>
       )}
 
-      {/* Barra de Navegación Móvil */}
       <nav className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur border-t border-navy/10">
         <div className="max-w-md mx-auto flex justify-around py-3 text-[11px] font-medium text-navy/50">
           <Link href="/" className="flex flex-col items-center gap-1">
