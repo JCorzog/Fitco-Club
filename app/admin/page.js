@@ -7,7 +7,6 @@ import {
   ArrowLeft,
   Shield,
   Users,
-  MessageSquare,
   Building2,
   Trash2,
   Star,
@@ -21,6 +20,7 @@ import {
   Ticket,
   Eye,
   Stamp,
+  History,
 } from 'lucide-react';
 
 const ROLE_LABELS = {
@@ -33,6 +33,12 @@ const ROLE_LABELS = {
   admin_2: 'Admin 2',
   admin_1: 'Admin 1',
   admin: 'Admin 1',
+};
+
+const ACTION_LABELS = {
+  CHANGE_ROLE: 'Cambio de rol',
+  ASSIGN_STUDIO_OWNER: 'Asignación dueño',
+  DELETE_REVIEW: 'Reseña eliminada',
 };
 
 export default function AdminPage() {
@@ -60,15 +66,16 @@ export default function AdminPage() {
   const [savingStudioId, setSavingStudioId] = useState(null);
   const [savedStudioId, setSavedStudioId] = useState(null);
 
-  // Doble firma (admin_approvals) y Embajadores
+  // Doble firma, Embajadores y Bitácora
   const [approvals, setApprovals] = useState([]);
   const [vouchers, setVouchers] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
   const [voucherEmail, setVoucherEmail] = useState('');
   const [voucherStudioId, setVoucherStudioId] = useState('');
   const [voucherDesc, setVoucherDesc] = useState('1 Shake de proteína o clase cortesía');
   const [creatingVoucher, setCreatingVoucher] = useState(false);
 
-  const [tab, setTab] = useState('reviews'); // 'reviews' | 'users' | 'studios' | 'approvals'
+  const [tab, setTab] = useState('reviews'); // 'reviews' | 'studios' | 'users' | 'approvals'
 
   const isAdmin1 = myRole === 'admin_1' || myRole === 'admin';
   const isAdmin2 = myRole === 'admin_2';
@@ -124,6 +131,7 @@ export default function AdminPage() {
       studiosRes,
       approvalsRes,
       vouchersRes,
+      logsRes,
     ] = await Promise.all([
       supabase.from('profiles').select('id', { count: 'exact', head: true }),
       supabase
@@ -149,6 +157,11 @@ export default function AdminPage() {
         .select('*, profiles:ambassador_id(name, email), studios(name)')
         .order('expires_at', { ascending: false })
         .limit(30),
+      supabase
+        .from('audit_logs')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(40),
     ]);
 
     setUsersCount(usersCountRes.count || 0);
@@ -156,6 +169,7 @@ export default function AdminPage() {
     if (reviewsRes.data) setReviews(reviewsRes.data);
     if (approvalsRes.data) setApprovals(approvalsRes.data);
     if (vouchersRes.data) setVouchers(vouchersRes.data);
+    if (logsRes.data) setAuditLogs(logsRes.data);
 
     if (studiosRes.data) {
       setStudios(studiosRes.data);
@@ -193,7 +207,15 @@ export default function AdminPage() {
     }
   }, [auditFilter, authorized]);
 
-  // Moderación exclusiva Admin 1
+  async function refreshAuditLogs() {
+    const { data } = await supabase
+      .from('audit_logs')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(40);
+    if (data) setAuditLogs(data);
+  }
+
   async function handleDeleteReview(id) {
     if (!isAdmin1) return;
     const ok = window.confirm('¿Seguro que quieres eliminar esta reseña?');
@@ -202,12 +224,12 @@ export default function AdminPage() {
     const { error } = await supabase.from('reviews').delete().eq('id', id);
     if (!error) {
       setReviews((prev) => prev.filter((r) => r.id !== id));
+      await refreshAuditLogs();
     } else {
       alert('Error al eliminar: ' + error.message);
     }
   }
 
-  // Búsqueda escalable de usuarios (>3,000)
   async function handleSearchUsers(e) {
     e.preventDefault();
     const q = userSearchQuery.trim();
@@ -229,7 +251,6 @@ export default function AdminPage() {
     }
   }
 
-  // Cambio de rol de usuario (Solo Admin 1 directo)
   async function handleChangeUserRole(userId, newRole) {
     if (!isAdmin1) {
       alert('Solo Admin 1 puede modificar roles de usuario.');
@@ -254,9 +275,9 @@ export default function AdminPage() {
         prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u))
       );
     }
+    await refreshAuditLogs();
   }
 
-  // Asignar dueño de estudio (Directo para Admin 1, o cola 50%+50% para Admin 2)
   async function handleAssignByEmail(studioId, useDualApproval = false) {
     if (!canWrite) return;
 
@@ -281,7 +302,6 @@ export default function AdminPage() {
       return;
     }
 
-    // Si es Admin 2 o si Admin 1 decide enviarlo a doble firma:
     if (isAdmin2 || useDualApproval) {
       const { data: newApproval, error: appErr } = await supabase
         .from('admin_approvals')
@@ -313,7 +333,6 @@ export default function AdminPage() {
       return;
     }
 
-    // Ejecución directa de Admin 1
     const { error } = await supabase
       .from('studios')
       .update({ owner_id: targetUser.id })
@@ -338,6 +357,7 @@ export default function AdminPage() {
     setTimeout(() => {
       setSavedStudioId((curr) => (curr === studioId ? null : curr));
     }, 2500);
+    await refreshAuditLogs();
   }
 
   async function handleClearOwner(studioId) {
@@ -356,10 +376,10 @@ export default function AdminPage() {
       setStudios((prev) =>
         prev.map((s) => (s.id === studioId ? { ...s, owner_id: null } : s))
       );
+      await refreshAuditLogs();
     }
   }
 
-  // Aprobar o rechazar solicitud de doble firma (50% + 50%)
   async function handleResolveApproval(approvalId, decision) {
     if (!canWrite) return;
 
@@ -377,11 +397,9 @@ export default function AdminPage() {
       return;
     }
 
-    // Recargar para reflejar cambios disparados por el trigger
     await loadAdminData();
   }
 
-  // Generar código descubierto para Embajador
   async function handleCreateAmbassadorVoucher(e) {
     e.preventDefault();
     if (!isAdmin1) return;
@@ -477,7 +495,6 @@ export default function AdminPage() {
 
   return (
     <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-16">
-      {/* Header */}
       <header className="mb-5">
         <Link
           href="/perfil"
@@ -503,7 +520,6 @@ export default function AdminPage() {
         </h1>
       </header>
 
-      {/* Filtro Auditoría: Reales vs Fake/Demo */}
       <div className="flex items-center justify-between bg-white rounded-2xl p-2 border border-navy/10 mb-3">
         <span className="text-[11px] font-semibold text-navy/70 pl-2">
           Datos Check-ins:
@@ -529,7 +545,6 @@ export default function AdminPage() {
         </div>
       </div>
 
-      {/* Tarjetas de Estadísticas */}
       <div className="grid grid-cols-3 gap-2.5 mb-5">
         <div className="bg-navy text-cream rounded-2xl p-3.5">
           <Users className="w-4 h-4 text-coral mb-2" />
@@ -560,7 +575,6 @@ export default function AdminPage() {
         </div>
       </div>
 
-      {/* Selector de Pestaña */}
       <div className="grid grid-cols-4 rounded-xl bg-white p-1 border border-navy/10 mb-4 gap-1">
         <button
           onClick={() => setTab('reviews')}
@@ -592,11 +606,10 @@ export default function AdminPage() {
             tab === 'approvals' ? 'bg-navy text-cream' : 'text-navy/60'
           }`}
         >
-          Firmas {pendingApprovalsCount > 0 ? `(${pendingApprovalsCount})` : ''}
+          Bitácora {pendingApprovalsCount > 0 ? `(${pendingApprovalsCount})` : ''}
         </button>
       </div>
 
-      {/* PESTAÑA 1: RESEÑAS (Moderación exclusiva Admin 1) */}
       {tab === 'reviews' && (
         reviews.length === 0 ? (
           <div className="bg-white rounded-2xl p-8 text-center border border-navy/5">
@@ -648,7 +661,6 @@ export default function AdminPage() {
         )
       )}
 
-      {/* PESTAÑA 2: ESTUDIOS (Asignación directa Admin 1 o Doble Firma Admin 2) */}
       {tab === 'studios' && (
         <div className="space-y-3">
           <div className="relative">
@@ -752,10 +764,8 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* PESTAÑA 3: ROLES DE USUARIO + CÓDIGOS DE EMBAJADOR */}
       {tab === 'users' && (
         <div className="space-y-4">
-          {/* Generador de Códigos Descubiertos para Embajadores (Solo Admin 1) */}
           {isAdmin1 && (
             <form
               onSubmit={handleCreateAmbassadorVoucher}
@@ -802,7 +812,6 @@ export default function AdminPage() {
             </form>
           )}
 
-          {/* Buscador escalable de usuarios */}
           <form onSubmit={handleSearchUsers} className="flex gap-2">
             <div className="relative flex-1">
               <Search className="w-4 h-4 absolute left-3.5 top-2.5 text-navy/40" />
@@ -823,7 +832,6 @@ export default function AdminPage() {
             </button>
           </form>
 
-          {/* Lista de usuarios y selector de rol */}
           <div className="space-y-2.5">
             {displayedUsers.map((u) => (
               <div
@@ -866,17 +874,79 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* PESTAÑA 4: COLA DE DOBLE FIRMA (50% + 50%) Y VOUCHERS EMITIDOS */}
       {tab === 'approvals' && (
-        <div className="space-y-4">
-          <div className="space-y-2.5">
+        <div className="space-y-5">
+          <div className="space-y-2">
+            <div className="flex items-center gap-1.5 text-navy text-xs font-bold uppercase tracking-wider">
+              <History className="w-3.5 h-3.5 text-coral" /> Bitácora de Movimientos
+            </div>
+            {auditLogs.length === 0 ? (
+              <div className="bg-white rounded-2xl p-5 text-center border border-navy/5">
+                <p className="text-xs text-navy/55">
+                  Aún no hay movimientos registrados en la bitácora.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
+                {auditLogs.map((log) => (
+                  <div
+                    key={log.id}
+                    className="bg-white rounded-2xl p-3 border border-navy/5 shadow-xs space-y-1"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-navy/10 text-navy">
+                        {ACTION_LABELS[log.action] || log.action}
+                      </span>
+                      <span className="text-[10px] text-navy/45">
+                        {new Date(log.created_at).toLocaleString('es-MX', {
+                          day: '2-digit',
+                          month: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+
+                    <p className="text-[11px] text-navy/80">
+                      Ejecutado por:{' '}
+                      <strong className="uppercase">{log.actor_role}</strong>
+                    </p>
+
+                    {log.action === 'CHANGE_ROLE' && (
+                      <p className="text-[11px] text-navy/65">
+                        {log.new_data?.email}:{' '}
+                        <span className="line-through">{log.old_data?.role}</span> →{' '}
+                        <strong>{log.new_data?.role}</strong>
+                      </p>
+                    )}
+
+                    {log.action === 'ASSIGN_STUDIO_OWNER' && (
+                      <p className="text-[11px] text-navy/65">
+                        Estudio: <strong>{log.new_data?.studio}</strong> (
+                        {log.new_data?.owner_id ? 'Asignado' : 'Desvinculado'})
+                      </p>
+                    )}
+
+                    {log.action === 'DELETE_REVIEW' && (
+                      <p className="text-[11px] text-navy/65 truncate">
+                        Reseña de: {log.old_data?.author_name || 'Miembro'} — &ldquo;
+                        {log.old_data?.comment}&rdquo;
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
             <h2 className="text-xs font-bold uppercase tracking-wider text-navy/60">
               Solicitudes Doble Firma (50% + 50%)
             </h2>
             {approvals.length === 0 ? (
-              <div className="bg-white rounded-2xl p-6 text-center border border-navy/5">
+              <div className="bg-white rounded-2xl p-5 text-center border border-navy/5">
                 <p className="text-xs text-navy/55">
-                  No hay solicitudes de autorización registradas.
+                  No hay solicitudes pendientes de doble firma.
                 </p>
               </div>
             ) : (
@@ -939,7 +1009,6 @@ export default function AdminPage() {
             )}
           </div>
 
-          {/* Historial rápido de códigos de embajador (Auditoría) */}
           <div className="space-y-2">
             <h2 className="text-xs font-bold uppercase tracking-wider text-navy/60">
               Últimos Códigos de Embajador
