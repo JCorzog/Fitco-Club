@@ -31,12 +31,24 @@ function formatVisitDate(dateStr) {
 export default function PassportPage() {
   const [groupedStudios, setGroupedStudios] = useState([]);
   const [totalVisits, setTotalVisits] = useState(0);
+  const [totalRealStudios, setTotalRealStudios] = useState(208);
   const [expandedStudioId, setExpandedStudioId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState(null);
+  const [userRole, setUserRole] = useState('user');
 
   async function loadPassport() {
     setLoading(true);
+
+    // Obtener conteo real de estudios (excluyendo estudios demo)
+    const { count: realStudiosCount } = await supabase
+      .from('studios')
+      .select('id', { count: 'exact', head: true })
+      .or('is_demo.is.null,is_demo.eq.false');
+
+    if (typeof realStudiosCount === 'number' && realStudiosCount > 0) {
+      setTotalRealStudios(realStudiosCount);
+    }
 
     const {
       data: { session },
@@ -44,6 +56,7 @@ export default function PassportPage() {
 
     if (!session?.user) {
       setUserId(null);
+      setUserRole('user');
       setGroupedStudios([]);
       setTotalVisits(0);
       setLoading(false);
@@ -53,12 +66,15 @@ export default function PassportPage() {
     const uid = session.user.id;
     setUserId(uid);
 
-    // 1. Migración silenciosa única si había sellos viejos en profiles.passport
+    // 1. Leer perfil (rol y migración silenciosa si había sellos viejos)
     const { data: profile } = await supabase
       .from('profiles')
-      .select('passport')
+      .select('passport, role')
       .eq('id', uid)
       .single();
+
+    const currentRole = profile?.role || 'user';
+    setUserRole(currentRole);
 
     if (profile && Array.isArray(profile.passport) && profile.passport.length > 0) {
       const legacyRows = profile.passport.map((studioId) => ({
@@ -77,23 +93,31 @@ export default function PassportPage() {
       localStorage.removeItem('fitco_passport');
     }
 
-    // 2. Leer todos los check-ins del usuario ordenados del más reciente al más antiguo
-    const { data: entries, error } = await supabase
+    // 2. Leer los check-ins del usuario (filtrando is_demo = false si no es cuenta demo_user)
+    let entriesQuery = supabase
       .from('passport_entries')
       .select(`
         id,
         studio_id,
         visited_date,
+        is_demo,
         studios (
           id,
           name,
           slug,
           zone,
-          disciplines
+          disciplines,
+          is_demo
         )
       `)
       .eq('user_id', uid)
       .order('visited_date', { ascending: false });
+
+    if (currentRole !== 'demo_user') {
+      entriesQuery = entriesQuery.or('is_demo.is.null,is_demo.eq.false');
+    }
+
+    const { data: entries, error } = await entriesQuery;
 
     if (error || !entries) {
       setGroupedStudios([]);
@@ -102,10 +126,16 @@ export default function PassportPage() {
       return;
     }
 
-    setTotalVisits(entries.length);
+    // Para usuarios reales, ignorar entradas ligadas a estudios ficticios (is_demo = true)
+    const validEntries =
+      currentRole === 'demo_user'
+        ? entries
+        : entries.filter((e) => e.studios && !e.studios.is_demo);
 
-    // 3. Agrupar visitas por estudio (4 estudios únicos, 5x visitas en cada uno)
-    const groupedMap = entries.reduce((acc, entry) => {
+    setTotalVisits(validEntries.length);
+
+    // 3. Agrupar visitas por estudio
+    const groupedMap = validEntries.reduce((acc, entry) => {
       const studio = entry.studios;
       if (!studio) return acc;
 
@@ -155,7 +185,10 @@ export default function PassportPage() {
   }
 
   const uniqueCount = groupedStudios.length;
-  const progress = Math.min(100, Math.round((uniqueCount / 208) * 100));
+  const progress = Math.min(
+    100,
+    Math.round((uniqueCount / Math.max(1, totalRealStudios)) * 100)
+  );
 
   return (
     <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-24">
@@ -206,7 +239,9 @@ export default function PassportPage() {
             </p>
             <p className="text-3xl font-bold mt-0.5">
               {uniqueCount}{' '}
-              <span className="text-sm font-normal text-cream/60">/ 208</span>
+              <span className="text-sm font-normal text-cream/60">
+                / {totalRealStudios}
+              </span>
             </p>
           </div>
 
