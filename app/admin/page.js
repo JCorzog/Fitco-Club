@@ -15,16 +15,19 @@ import {
   Search,
   Check,
   Gift,
+  UserX,
 } from 'lucide-react';
 
 export default function AdminPage() {
   const [authorized, setAuthorized] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [users, setUsers] = useState([]);
+  const [usersCount, setUsersCount] = useState(0);
+  const [recentUsers, setRecentUsers] = useState([]);
   const [reviews, setReviews] = useState([]);
   const [studios, setStudios] = useState([]);
   const [studioQuery, setStudioQuery] = useState('');
-  const [ownerDrafts, setOwnerDrafts] = useState({});
+  const [emailInputs, setEmailInputs] = useState({});
+  const [ownerLabels, setOwnerLabels] = useState({});
   const [savingStudioId, setSavingStudioId] = useState(null);
   const [savedStudioId, setSavedStudioId] = useState(null);
   const [tab, setTab] = useState('reviews'); // 'reviews' | 'users' | 'studios'
@@ -55,11 +58,13 @@ export default function AdminPage() {
 
     setAuthorized(true);
 
-    const [usersRes, reviewsRes, studiosRes] = await Promise.all([
+    const [usersCountRes, recentUsersRes, reviewsRes, studiosRes] = await Promise.all([
+      supabase.from('profiles').select('id', { count: 'exact', head: true }),
       supabase
         .from('profiles')
-        .select('*')
-        .order('created_at', { ascending: false }),
+        .select('id, name, email, role, membership, home_zone, created_at')
+        .order('created_at', { ascending: false })
+        .limit(50),
       supabase
         .from('reviews')
         .select('*, studios(name, slug)')
@@ -70,15 +75,30 @@ export default function AdminPage() {
         .order('name', { ascending: true }),
     ]);
 
-    if (usersRes.data) setUsers(usersRes.data);
+    setUsersCount(usersCountRes.count || 0);
+    if (recentUsersRes.data) setRecentUsers(recentUsersRes.data);
     if (reviewsRes.data) setReviews(reviewsRes.data);
+
     if (studiosRes.data) {
       setStudios(studiosRes.data);
-      const initialDrafts = {};
-      studiosRes.data.forEach((s) => {
-        initialDrafts[s.id] = s.owner_id || '';
-      });
-      setOwnerDrafts(initialDrafts);
+      const assignedIds = Array.from(
+        new Set(studiosRes.data.map((s) => s.owner_id).filter(Boolean))
+      );
+
+      if (assignedIds.length > 0) {
+        const { data: ownersData } = await supabase
+          .from('profiles')
+          .select('id, name, email')
+          .in('id', assignedIds);
+
+        if (ownersData) {
+          const labelsMap = {};
+          ownersData.forEach((o) => {
+            labelsMap[o.id] = o.email || o.name || o.id.slice(0, 8);
+          });
+          setOwnerLabels(labelsMap);
+        }
+      }
     }
 
     setLoading(false);
@@ -100,15 +120,31 @@ export default function AdminPage() {
     }
   }
 
-  async function handleSaveOwner(studioId) {
+  async function handleAssignByEmail(studioId) {
+    const rawEmail = (emailInputs[studioId] || '').trim().toLowerCase();
+    if (!rawEmail) {
+      alert('Escribe el correo electrónico del usuario dueño del estudio.');
+      return;
+    }
+
     setSavingStudioId(studioId);
     setSavedStudioId(null);
 
-    const nextOwnerId = ownerDrafts[studioId] || null;
+    const { data: targetUser, error: userErr } = await supabase
+      .from('profiles')
+      .select('id, name, email')
+      .ilike('email', rawEmail)
+      .maybeSingle();
+
+    if (userErr || !targetUser) {
+      setSavingStudioId(null);
+      alert('No encontramos ningún usuario registrado en Orza con ese correo.');
+      return;
+    }
 
     const { error } = await supabase
       .from('studios')
-      .update({ owner_id: nextOwnerId })
+      .update({ owner_id: targetUser.id })
       .eq('id', studioId);
 
     setSavingStudioId(null);
@@ -119,12 +155,32 @@ export default function AdminPage() {
     }
 
     setStudios((prev) =>
-      prev.map((s) => (s.id === studioId ? { ...s, owner_id: nextOwnerId } : s))
+      prev.map((s) => (s.id === studioId ? { ...s, owner_id: targetUser.id } : s))
     );
+    setOwnerLabels((prev) => ({
+      ...prev,
+      [targetUser.id]: targetUser.email || targetUser.name || targetUser.id.slice(0, 8),
+    }));
+    setEmailInputs((prev) => ({ ...prev, [studioId]: '' }));
     setSavedStudioId(studioId);
     setTimeout(() => {
       setSavedStudioId((curr) => (curr === studioId ? null : curr));
     }, 2500);
+  }
+
+  async function handleClearOwner(studioId) {
+    setSavingStudioId(studioId);
+    const { error } = await supabase
+      .from('studios')
+      .update({ owner_id: null })
+      .eq('id', studioId);
+
+    setSavingStudioId(null);
+    if (!error) {
+      setStudios((prev) =>
+        prev.map((s) => (s.id === studioId ? { ...s, owner_id: null } : s))
+      );
+    }
   }
 
   if (loading) {
@@ -188,7 +244,7 @@ export default function AdminPage() {
       <div className="grid grid-cols-3 gap-2.5 mb-6">
         <div className="bg-navy text-cream rounded-2xl p-3.5">
           <Users className="w-4 h-4 text-coral mb-2" />
-          <p className="text-2xl font-bold leading-none">{users.length}</p>
+          <p className="text-2xl font-bold leading-none">{usersCount}</p>
           <p className="text-[10px] uppercase tracking-wider text-cream/65 mt-1">
             Usuarios
           </p>
@@ -231,7 +287,7 @@ export default function AdminPage() {
             tab === 'users' ? 'bg-navy text-cream' : 'text-navy/60'
           }`}
         >
-          Usuarios ({users.length})
+          Usuarios ({usersCount})
         </button>
         <button
           onClick={() => setTab('studios')}
@@ -293,7 +349,7 @@ export default function AdminPage() {
         )
       ) : tab === 'users' ? (
         <div className="space-y-2.5">
-          {users.map((u) => (
+          {recentUsers.map((u) => (
             <div
               key={u.id}
               className="bg-white rounded-2xl p-4 border border-navy/5 shadow-sm flex items-center justify-between gap-3"
@@ -318,7 +374,7 @@ export default function AdminPage() {
           ))}
         </div>
       ) : (
-        /* Asignación de Dueños a Estudios */
+        /* Asignación Escalable de Dueños por Correo */
         <div className="space-y-3">
           <div className="relative">
             <Search className="w-4 h-4 absolute left-3.5 top-3 text-navy/40" />
@@ -336,8 +392,9 @@ export default function AdminPage() {
               const rewardsCount = Array.isArray(st.monthly_rewards)
                 ? st.monthly_rewards.length
                 : 0;
-              const currentDraft = ownerDrafts[st.id] ?? '';
-              const hasChanges = currentDraft !== (st.owner_id || '');
+              const currentOwnerLabel = st.owner_id
+                ? ownerLabels[st.owner_id] || st.owner_id.slice(0, 8)
+                : null;
 
               return (
                 <div
@@ -357,34 +414,45 @@ export default function AdminPage() {
                     )}
                   </div>
 
+                  {currentOwnerLabel && (
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-cream/80 text-[11px] text-navy">
+                      <span className="truncate">
+                        Dueño: <strong>{currentOwnerLabel}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleClearOwner(st.id)}
+                        disabled={savingStudioId === st.id}
+                        className="text-navy/45 hover:text-coral transition shrink-0"
+                        title="Quitar dueño"
+                      >
+                        <UserX className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+
                   <div className="flex items-center gap-2">
-                    <select
-                      value={currentDraft}
+                    <input
+                      type="email"
+                      placeholder="Correo del dueño en Orza..."
+                      value={emailInputs[st.id] || ''}
                       onChange={(e) =>
-                        setOwnerDrafts((prev) => ({
+                        setEmailInputs((prev) => ({
                           ...prev,
                           [st.id]: e.target.value,
                         }))
                       }
                       className="flex-1 min-w-0 px-2.5 py-2 rounded-xl bg-cream/70 border border-navy/10 text-xs text-navy outline-none"
-                    >
-                      <option value="">Sin dueño asignado</option>
-                      {users.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.name || u.email || u.id.slice(0, 8)}
-                        </option>
-                      ))}
-                    </select>
+                    />
 
                     <button
-                      onClick={() => handleSaveOwner(st.id)}
-                      disabled={savingStudioId === st.id || !hasChanges}
+                      type="button"
+                      onClick={() => handleAssignByEmail(st.id)}
+                      disabled={savingStudioId === st.id}
                       className={`px-3 py-2 rounded-xl text-xs font-semibold transition shrink-0 ${
                         savedStudioId === st.id
                           ? 'bg-navy text-cream'
-                          : hasChanges
-                          ? 'bg-coral text-white'
-                          : 'bg-navy/5 text-navy/35'
+                          : 'bg-coral text-white'
                       }`}
                     >
                       {savingStudioId === st.id ? (
