@@ -17,6 +17,8 @@ import {
   LogOut,
   Mail,
   Lock,
+  Eye,
+  EyeOff,
   Building2,
   Ticket,
   Copy,
@@ -46,6 +48,7 @@ export default function PerfilPage() {
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [authName, setAuthName] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
@@ -175,6 +178,7 @@ export default function PerfilPage() {
     setAuthError('');
     setEmailInUse(false);
     setResetMessage('');
+    setShowPassword(false);
   }
 
   async function handleAuth(e) {
@@ -195,7 +199,11 @@ export default function PerfilPage() {
 
       if (error) {
         const msg = (error.message || '').toLowerCase();
-        if (msg.includes('already') || msg.includes('registered') || msg.includes('exists')) {
+        if (
+          msg.includes('already') ||
+          msg.includes('registered') ||
+          msg.includes('exists')
+        ) {
           setEmailInUse(true);
           setAuthError('Correo en uso');
         } else {
@@ -255,9 +263,13 @@ export default function PerfilPage() {
     setAuthLoading(false);
 
     if (error) {
-      setAuthError('No pudimos enviar el correo. Intenta de nuevo en unos minutos.');
+      setAuthError(
+        'No pudimos enviar el correo. Intenta de nuevo en unos minutos.'
+      );
     } else {
-      setResetMessage('¡Listo! Revisa tu correo (o spam) para restablecer tu contraseña.');
+      setResetMessage(
+        '¡Listo! Revisa tu correo (o spam) para restablecer tu contraseña.'
+      );
     }
   }
 
@@ -372,6 +384,7 @@ export default function PerfilPage() {
                 setAuthError('');
                 setEmailInUse(false);
                 setResetMessage('');
+                setShowPassword(false);
               }}
               className={`flex-1 py-2 rounded-lg text-xs font-semibold transition ${
                 !isSignUp ? 'bg-navy text-cream shadow-sm' : 'text-navy/60'
@@ -386,6 +399,7 @@ export default function PerfilPage() {
                 setAuthError('');
                 setEmailInUse(false);
                 setResetMessage('');
+                setShowPassword(false);
               }}
               className={`flex-1 py-2 rounded-lg text-xs font-semibold transition ${
                 isSignUp ? 'bg-navy text-cream shadow-sm' : 'text-navy/60'
@@ -430,15 +444,31 @@ export default function PerfilPage() {
               <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-navy/55 mb-1">
                 <Lock className="w-3.5 h-3.5" /> Contraseña
               </label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                placeholder="Mínimo 8 caracteres"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-cream/60 border border-navy/10 text-sm text-navy focus:outline-none focus:border-navy"
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  placeholder="Mínimo 8 caracteres"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-cream/60 border border-navy/10 text-sm text-navy focus:outline-none focus:border-navy"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-navy/45 hover:text-navy transition"
+                  aria-label={
+                    showPassword ? 'Ocultar contraseña' : 'Ver contraseña'
+                  }
+                >
+                  {showPassword ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
             </div>
 
             {authError && (
@@ -499,7 +529,13 @@ export default function PerfilPage() {
                 </div>
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wider">
-                    Panel Maestro ({role === 'auditor' ? 'Auditor' : role === 'admin_2' ? 'Admin 2' : 'Admin 1'})
+                    Panel Maestro (
+                    {role === 'auditor'
+                      ? 'Auditor'
+                      : role === 'admin_2'
+                      ? 'Admin 2'
+                      : 'Admin 1'}
+                    )
                   </p>
                   <p className="text-[11px] text-white/85">
                     {role === 'auditor'
@@ -541,7 +577,8 @@ export default function PerfilPage() {
           {role === 'demo_user' && (
             <div className="mb-4 bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-2.5">
               <div className="flex items-center gap-1.5 text-amber-800 text-[10px] font-bold uppercase tracking-wider">
-                <Sparkles className="w-3.5 h-3.5" /> Entorno Demo User (Check-in Fake)
+                <Sparkles className="w-3.5 h-3.5" /> Entorno Demo User (Check-in
+                Fake)
               </div>
               <p className="text-[11px] text-amber-900/80">
                 Simula visitas en vivo sin alterar los contadores reales ni el GPS.
