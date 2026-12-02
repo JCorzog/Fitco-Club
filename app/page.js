@@ -160,6 +160,7 @@ export default function Home() {
       const { data } = await supabase
         .from('studios')
         .select('*')
+        .or('is_demo.is.null,is_demo.eq.false')
         .order('avg_rating', { ascending: false });
 
       if (data) setStudios(data);
