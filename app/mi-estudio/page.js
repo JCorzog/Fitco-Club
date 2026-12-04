@@ -4,6 +4,12 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
 import {
+  PLAN_TIERS,
+  getEffectivePlanTier,
+  normalizeInstagramHandle,
+  normalizeVibesList,
+} from '../../lib/monetization';
+import {
   ArrowLeft,
   Building2,
   Gift,
@@ -14,7 +20,22 @@ import {
   AlertTriangle,
   ExternalLink,
   Sparkles,
+  Award,
+  BadgeCheck,
+  Tag,
+  Users,
+  Ticket,
+  PauseCircle,
+  PlayCircle,
+  Lock,
+  Mail,
+  CheckCircle2,
+  SlidersHorizontal,
 } from 'lucide-react';
+
+const WELLHUB_OPTIONS = ['No', 'Gold', 'Gold+', 'Platinum', 'Diamond'];
+const TOTALPASS_OPTIONS = ['No', 'TP2', 'TP3', 'TP4'];
+const FITPASS_OPTIONS = ['', 'Classic', 'Pro'];
 
 function getCdmxCurrentMonth() {
   return new Intl.DateTimeFormat('en-CA', {
@@ -32,55 +53,147 @@ export default function MyStudioPortalPage() {
   const [userId, setUserId] = useState(null);
   const [ownedStudios, setOwnedStudios] = useState([]);
   const [selectedStudioId, setSelectedStudioId] = useState('');
+  const [activeTab, setActiveTab] = useState('operacion'); // 'operacion' | 'coaches' | 'promociones'
+  const [showPlanDetails, setShowPlanDetails] = useState(false);
+
+  // Datos operativos y Drop-in
+  const [styleVibeDraft, setStyleVibeDraft] = useState('');
+  const [imageUrlDraft, setImageUrlDraft] = useState('');
+  const [logoUrlDraft, setLogoUrlDraft] = useState('');
+  const [websiteUrlDraft, setWebsiteUrlDraft] = useState('');
+  const [bookingWindowDraft, setBookingWindowDraft] = useState('');
+  const [cancellationPolicyDraft, setCancellationPolicyDraft] = useState('');
+  const [equipmentRequiredDraft, setEquipmentRequiredDraft] = useState(false);
+  const [equipmentDetailsDraft, setEquipmentDetailsDraft] = useState('');
+  const [petFriendlyDraft, setPetFriendlyDraft] = useState(false);
+
+  // Membresías operativas
+  const [wellhubTierDraft, setWellhubTierDraft] = useState('No');
+  const [wellhubRulesDraft, setWellhubRulesDraft] = useState('');
+  const [totalpassTierDraft, setTotalpassTierDraft] = useState('No');
+  const [totalpassRulesDraft, setTotalpassRulesDraft] = useState('');
+  const [fitpassAcceptedDraft, setFitpassAcceptedDraft] = useState(false);
+  const [fitpassTierDraft, setFitpassTierDraft] = useState('');
+  const [fitpassRulesDraft, setFitpassRulesDraft] = useState('');
+
+  // Drop-in
+  const [dropinPriceDraft, setDropinPriceDraft] = useState('');
+  const [dropinCurrencyDraft, setDropinCurrencyDraft] = useState('MXN');
+  const [dropinUrlDraft, setDropinUrlDraft] = useState('');
+  const [dropinNotesDraft, setDropinNotesDraft] = useState('');
 
   // Diseño de recompensas mensuales
   const [rewardDrafts, setRewardDrafts] = useState([]);
   const [newCheckins, setNewCheckins] = useState('10');
   const [newRewardTitle, setNewRewardTitle] = useState('');
-  const [styleVibeDraft, setStyleVibeDraft] = useState('');
 
-  // Métricas del mes actual para el estudio seleccionado
+  // Coaches (primary_studio_id = studio.id)
+  const [coaches, setCoaches] = useState([]);
+  const [newCoachName, setNewCoachName] = useState('');
+  const [newCoachIg, setNewCoachIg] = useState('');
+  const [newCoachDisciplines, setNewCoachDisciplines] = useState('');
+  const [newCoachVibes, setNewCoachVibes] = useState('');
+  const [newCoachAvatar, setNewCoachAvatar] = useState('');
+  const [savingCoach, setSavingCoach] = useState(false);
+
+  // Promociones y cupones (studio_promotions) + reclamos (promotion_claims)
+  const [promotions, setPromotions] = useState([]);
+  const [recentClaims, setRecentClaims] = useState([]);
+  const [promoType, setPromoType] = useState('promo');
+  const [promoTitle, setPromoTitle] = useState('');
+  const [promoDiscountLabel, setPromoDiscountLabel] = useState('');
+  const [promoCode, setPromoCode] = useState('');
+  const [promoDescription, setPromoDescription] = useState('');
+  const [promoTerms, setPromoTerms] = useState('');
+  const [promoValidUntil, setPromoValidUntil] = useState('');
+  const [promoMaxRedemptions, setPromoMaxRedemptions] = useState('');
+  const [savingPromo, setSavingPromo] = useState(false);
+
+  // Métricas REALES del mes actual (is_demo = false)
   const [monthCheckinsCount, setMonthCheckinsCount] = useState(0);
   const [monthUniqueUsersCount, setMonthUniqueUsersCount] = useState(0);
   const [monthRedemptionsCount, setMonthRedemptionsCount] = useState(0);
+  const [monthPromoClaimsCount, setMonthPromoClaimsCount] = useState(0);
 
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
   const activeStudio =
     ownedStudios.find((s) => s.id === selectedStudioId) || null;
+  const effectivePlan = getEffectivePlanTier(activeStudio);
+  const isPaidPlan = effectivePlan === 'partner' || effectivePlan === 'featured';
 
-  async function loadStudioMetrics(studioId) {
+  async function loadStudioRelatedData(studioId) {
     if (!studioId) {
       setMonthCheckinsCount(0);
       setMonthUniqueUsersCount(0);
       setMonthRedemptionsCount(0);
+      setMonthPromoClaimsCount(0);
+      setCoaches([]);
+      setPromotions([]);
+      setRecentClaims([]);
       return;
     }
 
     const currentMonth = getCdmxCurrentMonth();
 
-    const [entriesRes, redemptionsRes] = await Promise.all([
-      supabase
-        .from('passport_entries')
-        .select('user_id, visited_date')
-        .eq('studio_id', studioId),
-      supabase
-        .from('reward_redemptions')
-        .select('id, reward_month')
-        .eq('studio_id', studioId)
-        .eq('reward_month', currentMonth),
-    ]);
+    const [entriesRes, redemptionsRes, coachesRes, promosRes, claimsRes] =
+      await Promise.all([
+        // Regla AGENT_RULES.md §1.2: excluir SIEMPRE is_demo = true en métricas reales
+        supabase
+          .from('passport_entries')
+          .select('user_id, visited_date')
+          .eq('studio_id', studioId)
+          .or('is_demo.is.null,is_demo.eq.false'),
+        supabase
+          .from('reward_redemptions')
+          .select('id, reward_month')
+          .eq('studio_id', studioId)
+          .eq('reward_month', currentMonth),
+        supabase
+          .from('coaches')
+          .select(
+            'id, name, instagram_handle, vibes, primary_studio_id, avatar_url, avg_rating, is_active, disciplines'
+          )
+          .eq('primary_studio_id', studioId)
+          .order('is_active', { ascending: false })
+          .order('name', { ascending: true }),
+        supabase
+          .from('studio_promotions')
+          .select('*')
+          .eq('studio_id', studioId)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('promotion_claims')
+          .select('id, promotion_id, user_id, claimed_at, redeemed_at, status')
+          .eq('studio_id', studioId)
+          .order('claimed_at', { ascending: false })
+          .limit(20),
+      ]);
 
     const monthEntries = (entriesRes.data || []).filter(
-      (e) => typeof e.visited_date === 'string' && e.visited_date.startsWith(currentMonth)
+      (e) =>
+        typeof e.visited_date === 'string' &&
+        e.visited_date.startsWith(currentMonth)
+    );
+    const uniqueUsers = new Set(
+      monthEntries.map((e) => e.user_id).filter(Boolean)
     );
 
-    const uniqueUsers = new Set(monthEntries.map((e) => e.user_id).filter(Boolean));
+    const claimsList = claimsRes.data || [];
+    const monthClaims = claimsList.filter(
+      (c) =>
+        typeof c.claimed_at === 'string' && c.claimed_at.startsWith(currentMonth)
+    );
 
     setMonthCheckinsCount(monthEntries.length);
     setMonthUniqueUsersCount(uniqueUsers.size);
     setMonthRedemptionsCount((redemptionsRes.data || []).length);
+    setMonthPromoClaimsCount(monthClaims.length);
+
+    setCoaches(coachesRes.data || []);
+    setPromotions(promosRes.data || []);
+    setRecentClaims(claimsList);
   }
 
   function syncDraftsFromStudio(studio) {
@@ -89,14 +202,41 @@ export default function MyStudioPortalPage() {
       setStyleVibeDraft('');
       return;
     }
+
     const list = Array.isArray(studio.monthly_rewards)
       ? studio.monthly_rewards.map((item) => ({
           checkins: Number(item.checkins) || 10,
           reward: String(item.reward || ''),
         }))
       : [];
+
     setRewardDrafts(list);
     setStyleVibeDraft(studio.style_vibe || '');
+    setImageUrlDraft(studio.image_url || '');
+    setLogoUrlDraft(studio.logo_url || '');
+    setWebsiteUrlDraft(studio.website_url || '');
+    setBookingWindowDraft(studio.booking_window || '');
+    setCancellationPolicyDraft(studio.cancellation_policy || '');
+    setEquipmentRequiredDraft(Boolean(studio.equipment_required));
+    setEquipmentDetailsDraft(studio.equipment_details || '');
+    setPetFriendlyDraft(Boolean(studio.pet_friendly));
+
+    setWellhubTierDraft(studio.wellhub_tier || 'No');
+    setWellhubRulesDraft(studio.wellhub_rules || '');
+    setTotalpassTierDraft(studio.totalpass_tier || 'No');
+    setTotalpassRulesDraft(studio.totalpass_rules || '');
+    setFitpassAcceptedDraft(Boolean(studio.fitpass_accepted));
+    setFitpassTierDraft(studio.fitpass_tier || '');
+    setFitpassRulesDraft(studio.fitpass_rules || '');
+
+    setDropinPriceDraft(
+      studio.dropin_price !== null && studio.dropin_price !== undefined
+        ? String(studio.dropin_price)
+        : ''
+    );
+    setDropinCurrencyDraft(studio.dropin_currency || 'MXN');
+    setDropinUrlDraft(studio.dropin_url || '');
+    setDropinNotesDraft(studio.dropin_notes || '');
   }
 
   async function loadOwnerPortal() {
@@ -116,7 +256,9 @@ export default function MyStudioPortalPage() {
 
     const { data: studiosData } = await supabase
       .from('studios')
-      .select('id, name, slug, zone, style_vibe, monthly_rewards, owner_id')
+      .select(
+        'id, name, slug, zone, style_vibe, monthly_rewards, owner_id, plan_tier, plan_status, plan_expires_at, featured_until, dropin_price, dropin_currency, dropin_url, dropin_notes, image_url, logo_url, website_url, booking_window, cancellation_policy, equipment_required, equipment_details, pet_friendly, wellhub_tier, wellhub_rules, totalpass_tier, totalpass_rules, fitpass_accepted, fitpass_tier, fitpass_rules'
+      )
       .eq('owner_id', session.user.id)
       .order('name', { ascending: true });
 
@@ -127,7 +269,7 @@ export default function MyStudioPortalPage() {
       const first = list[0];
       setSelectedStudioId(first.id);
       syncDraftsFromStudio(first);
-      await loadStudioMetrics(first.id);
+      await loadStudioRelatedData(first.id);
     }
 
     setLoading(false);
@@ -142,7 +284,7 @@ export default function MyStudioPortalPage() {
     setSavedNotice(false);
     const st = ownedStudios.find((item) => item.id === nextId) || null;
     syncDraftsFromStudio(st);
-    await loadStudioMetrics(nextId);
+    await loadStudioRelatedData(nextId);
   }
 
   function handleAddRewardTier(e) {
@@ -155,9 +297,10 @@ export default function MyStudioPortalPage() {
       return;
     }
 
-    const updated = [...rewardDrafts, { checkins: parsedCheckins, reward: trimmedReward }].sort(
-      (a, b) => Number(a.checkins) - Number(b.checkins)
-    );
+    const updated = [
+      ...rewardDrafts,
+      { checkins: parsedCheckins, reward: trimmedReward },
+    ].sort((a, b) => Number(a.checkins) - Number(b.checkins));
 
     setRewardDrafts(updated);
     setNewRewardTitle('');
@@ -169,7 +312,10 @@ export default function MyStudioPortalPage() {
         idx === index
           ? {
               ...item,
-              [field]: field === 'checkins' ? Math.max(1, parseInt(value || '1', 10)) : value,
+              [field]:
+                field === 'checkins'
+                  ? Math.max(1, parseInt(value || '1', 10))
+                  : value,
             }
           : item
       )
@@ -183,6 +329,16 @@ export default function MyStudioPortalPage() {
   async function handleSaveStudioConfig() {
     if (!activeStudio || !userId) return;
 
+    const parsedDropin =
+      dropinPriceDraft.trim() === '' ? null : Number(dropinPriceDraft);
+    if (
+      parsedDropin !== null &&
+      (Number.isNaN(parsedDropin) || parsedDropin < 0)
+    ) {
+      alert('El precio de clase suelta debe ser un número válido mayor o igual a 0.');
+      return;
+    }
+
     const cleanedRewards = rewardDrafts
       .map((item) => ({
         checkins: Math.max(1, Number(item.checkins) || 1),
@@ -191,15 +347,36 @@ export default function MyStudioPortalPage() {
       .filter((item) => item.reward.length > 0)
       .sort((a, b) => a.checkins - b.checkins);
 
+    const payload = {
+      monthly_rewards: cleanedRewards,
+      style_vibe: styleVibeDraft.trim() || null,
+      image_url: imageUrlDraft.trim() || null,
+      logo_url: logoUrlDraft.trim() || null,
+      website_url: websiteUrlDraft.trim() || null,
+      booking_window: bookingWindowDraft.trim() || null,
+      cancellation_policy: cancellationPolicyDraft.trim() || null,
+      equipment_required: Boolean(equipmentRequiredDraft),
+      equipment_details: equipmentDetailsDraft.trim() || null,
+      pet_friendly: Boolean(petFriendlyDraft),
+      wellhub_tier: wellhubTierDraft || 'No',
+      wellhub_rules: wellhubRulesDraft.trim() || null,
+      totalpass_tier: totalpassTierDraft || 'No',
+      totalpass_rules: totalpassRulesDraft.trim() || null,
+      fitpass_accepted: Boolean(fitpassAcceptedDraft),
+      fitpass_tier: fitpassAcceptedDraft ? fitpassTierDraft || null : null,
+      fitpass_rules: fitpassRulesDraft.trim() || null,
+      dropin_price: parsedDropin,
+      dropin_currency: (dropinCurrencyDraft || 'MXN').trim().toUpperCase(),
+      dropin_url: dropinUrlDraft.trim() || null,
+      dropin_notes: dropinNotesDraft.trim() || null,
+    };
+
     setSaving(true);
     setSavedNotice(false);
 
     const { error } = await supabase
       .from('studios')
-      .update({
-        monthly_rewards: cleanedRewards,
-        style_vibe: styleVibeDraft.trim() || null,
-      })
+      .update(payload)
       .eq('id', activeStudio.id)
       .eq('owner_id', userId);
 
@@ -212,14 +389,219 @@ export default function MyStudioPortalPage() {
 
     setRewardDrafts(cleanedRewards);
     setOwnedStudios((prev) =>
-      prev.map((s) =>
-        s.id === activeStudio.id
-          ? { ...s, monthly_rewards: cleanedRewards, style_vibe: styleVibeDraft.trim() || null }
-          : s
-      )
+      prev.map((s) => (s.id === activeStudio.id ? { ...s, ...payload } : s))
     );
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 2500);
+  }
+
+  async function handleAddCoach(e) {
+    e.preventDefault();
+    if (!activeStudio || !newCoachName.trim()) return;
+
+    const disciplinesArr = newCoachDisciplines
+      .split(',')
+      .map((d) => d.trim())
+      .filter(Boolean);
+    const vibesArr = newCoachVibes
+      .split(',')
+      .map((v) => v.trim())
+      .filter(Boolean);
+    const cleanIg = normalizeInstagramHandle(newCoachIg);
+
+    setSavingCoach(true);
+    const { data: created, error } = await supabase
+      .from('coaches')
+      .insert({
+        primary_studio_id: activeStudio.id,
+        name: newCoachName.trim(),
+        instagram_handle: cleanIg || null,
+        disciplines: disciplinesArr,
+        vibes: vibesArr,
+        avatar_url: newCoachAvatar.trim() || null,
+        is_active: true,
+      })
+      .select(
+        'id, name, instagram_handle, vibes, primary_studio_id, avatar_url, avg_rating, is_active, disciplines'
+      )
+      .single();
+
+    setSavingCoach(false);
+
+    if (error) {
+      alert('No se pudo agregar el coach: ' + error.message);
+      return;
+    }
+
+    if (created) {
+      setCoaches((prev) => [created, ...prev]);
+    }
+    setNewCoachName('');
+    setNewCoachIg('');
+    setNewCoachDisciplines('');
+    setNewCoachVibes('');
+    setNewCoachAvatar('');
+  }
+
+  async function handleToggleCoachActive(coach) {
+    if (!activeStudio) return;
+    const nextActive = !coach.is_active;
+    const { error } = await supabase
+      .from('coaches')
+      .update({ is_active: nextActive })
+      .eq('id', coach.id)
+      .eq('primary_studio_id', activeStudio.id);
+
+    if (error) {
+      alert('No se pudo actualizar el estado del coach: ' + error.message);
+      return;
+    }
+
+    setCoaches((prev) =>
+      prev.map((c) => (c.id === coach.id ? { ...c, is_active: nextActive } : c))
+    );
+  }
+
+  async function handleDeleteCoach(coach) {
+    if (!activeStudio) return;
+    const ok = window.confirm(
+      `¿Eliminar a ${coach.name} del catálogo de coaches? Las reseñas existentes de la comunidad se conservarán intactas.`
+    );
+    if (!ok) return;
+
+    const { error } = await supabase
+      .from('coaches')
+      .delete()
+      .eq('id', coach.id)
+      .eq('primary_studio_id', activeStudio.id);
+
+    if (error) {
+      alert('No se pudo eliminar el coach: ' + error.message);
+      return;
+    }
+
+    setCoaches((prev) => prev.filter((c) => c.id !== coach.id));
+  }
+
+  async function handleCreatePromotion(e) {
+    e.preventDefault();
+    if (!activeStudio || !promoTitle.trim()) return;
+
+    const activePromosCount = promotions.filter((p) => p.is_active).length;
+
+    // Gating por plan B2B: Free permite hasta 1 promoción básica; Partner/Featured habilitan cupones e ilimitadas
+    if (!isPaidPlan && activePromosCount >= 1) {
+      alert(
+        'El plan Free permite hasta 1 promoción activa. Sube a Partner o Featured para publicar promociones y cupones ilimitados.'
+      );
+      return;
+    }
+    if (!isPaidPlan && promoType !== 'promo') {
+      alert(
+        'Los cupones con código y ofertas de Primera Clase están disponibles en planes Partner y Featured.'
+      );
+      return;
+    }
+
+    const parsedMax =
+      promoMaxRedemptions.trim() === ''
+        ? null
+        : parseInt(promoMaxRedemptions, 10);
+    if (parsedMax !== null && (Number.isNaN(parsedMax) || parsedMax < 1)) {
+      alert('El límite máximo de canjes debe ser un entero positivo.');
+      return;
+    }
+
+    const validUntilIso = promoValidUntil
+      ? new Date(`${promoValidUntil}T23:59:59-06:00`).toISOString()
+      : null;
+
+    setSavingPromo(true);
+    const { data: created, error } = await supabase
+      .from('studio_promotions')
+      .insert({
+        studio_id: activeStudio.id,
+        type: isPaidPlan ? promoType : 'promo',
+        title: promoTitle.trim(),
+        discount_label: promoDiscountLabel.trim() || null,
+        coupon_code: isPaidPlan && promoCode.trim() ? promoCode.trim().toUpperCase() : null,
+        description: promoDescription.trim() || null,
+        terms: promoTerms.trim() || null,
+        valid_until: validUntilIso,
+        max_redemptions: isPaidPlan ? parsedMax : null,
+        is_active: true,
+      })
+      .select('*')
+      .single();
+
+    setSavingPromo(false);
+
+    if (error) {
+      alert('No se pudo crear la promoción: ' + error.message);
+      return;
+    }
+
+    if (created) {
+      setPromotions((prev) => [created, ...prev]);
+    }
+    setPromoTitle('');
+    setPromoDiscountLabel('');
+    setPromoCode('');
+    setPromoDescription('');
+    setPromoTerms('');
+    setPromoValidUntil('');
+    setPromoMaxRedemptions('');
+  }
+
+  async function handleTogglePromotionActive(promo) {
+    if (!activeStudio) return;
+    const nextActive = !promo.is_active;
+
+    if (nextActive && !isPaidPlan) {
+      const otherActiveCount = promotions.filter(
+        (p) => p.is_active && p.id !== promo.id
+      ).length;
+      if (otherActiveCount >= 1) {
+        alert(
+          'Tu plan Free solo permite 1 promoción activa a la vez. Pausa la anterior o sube a Partner.'
+        );
+        return;
+      }
+    }
+
+    const { error } = await supabase
+      .from('studio_promotions')
+      .update({ is_active: nextActive })
+      .eq('id', promo.id)
+      .eq('studio_id', activeStudio.id);
+
+    if (error) {
+      alert('No se pudo actualizar la promoción: ' + error.message);
+      return;
+    }
+
+    setPromotions((prev) =>
+      prev.map((p) => (p.id === promo.id ? { ...p, is_active: nextActive } : p))
+    );
+  }
+
+  async function handleDeletePromotion(promo) {
+    if (!activeStudio) return;
+    const ok = window.confirm(`¿Eliminar la promoción "${promo.title}"?`);
+    if (!ok) return;
+
+    const { error } = await supabase
+      .from('studio_promotions')
+      .delete()
+      .eq('id', promo.id)
+      .eq('studio_id', activeStudio.id);
+
+    if (error) {
+      alert('No se pudo eliminar la promoción: ' + error.message);
+      return;
+    }
+
+    setPromotions((prev) => prev.filter((p) => p.id !== promo.id));
   }
 
   if (loading) {
@@ -242,7 +624,7 @@ export default function MyStudioPortalPage() {
         </h1>
         <p className="text-xs text-navy/65 max-w-xs mx-auto leading-relaxed mb-6">
           {!userId
-            ? 'Inicia sesión con la cuenta vinculada a tu estudio para diseñar tus recompensas mensuales y consultar métricas.'
+            ? 'Inicia sesión con la cuenta vinculada a tu estudio para administrar tu ficha, coaches, promociones y consultar métricas.'
             : 'Tu cuenta aún no tiene un estudio asignado. Reclama el perfil de tu estudio en Orza para activar tu portal.'}
         </p>
         <Link
@@ -256,6 +638,17 @@ export default function MyStudioPortalPage() {
   }
 
   const currentMonthLabel = getCdmxCurrentMonth();
+  const planMeta = PLAN_TIERS[effectivePlan] || PLAN_TIERS.free;
+  const promosById = promotions.reduce((acc, p) => {
+    acc[p.id] = p;
+    return acc;
+  }, {});
+
+  const upgradeMailto = `mailto:hola@orzaguide.com?subject=${encodeURIComponent(
+    `Activar Plan Partner/Featured: ${activeStudio?.name || 'Mi Estudio'}`
+  )}&body=${encodeURIComponent(
+    `Hola equipo de Orza,\n\nMe interesa activar el plan Partner o Featured para ${activeStudio?.name || ''} (${activeStudio?.zone || ''}).\n\n¡Gracias!`
+  )}`;
 
   return (
     <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-20 space-y-5">
@@ -268,7 +661,7 @@ export default function MyStudioPortalPage() {
           <ArrowLeft className="w-3.5 h-3.5" /> Volver a Perfil
         </Link>
         <div className="flex items-center gap-2 text-coral text-[10px] font-bold uppercase tracking-[0.2em] mb-1">
-          <Building2 className="w-3.5 h-3.5" /> Estudio Aliado · {currentMonthLabel}
+          <Building2 className="w-3.5 h-3.5" /> Portal B2B · {currentMonthLabel}
         </div>
         <h1
           className="text-3xl font-semibold text-navy leading-none"
@@ -298,39 +691,131 @@ export default function MyStudioPortalPage() {
         </div>
       )}
 
-      {/* Encabezado de la sede activa */}
+      {/* Encabezado de sede activa + Plan B2B actual */}
       {activeStudio && (
-        <div className="bg-navy text-cream rounded-2xl p-4 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-[10px] uppercase tracking-[0.16em] text-cream/60 truncate">
-              {activeStudio.zone}
-            </p>
-            <p className="text-base font-semibold truncate mt-0.5">
-              {activeStudio.name}
-            </p>
+        <div className="bg-navy text-cream rounded-2xl p-4 space-y-3 shadow-sm">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[10px] uppercase tracking-[0.16em] text-cream/60 truncate">
+                {activeStudio.zone}
+              </p>
+              <p className="text-base font-semibold truncate mt-0.5">
+                {activeStudio.name}
+              </p>
+            </div>
+            <Link
+              href={`/studio/${activeStudio.slug}`}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-cream/15 text-cream text-[11px] font-semibold shrink-0 hover:bg-cream/25 transition"
+            >
+              Ver ficha <ExternalLink className="w-3 h-3" />
+            </Link>
           </div>
-          <Link
-            href={`/studio/${activeStudio.slug}`}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-cream/15 text-cream text-[11px] font-semibold shrink-0 hover:bg-cream/25 transition"
-          >
-            Ver ficha <ExternalLink className="w-3 h-3" />
-          </Link>
+
+          <div className="pt-3 border-t border-cream/15 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                    effectivePlan === 'featured'
+                      ? 'bg-coral text-white'
+                      : effectivePlan === 'partner'
+                      ? 'bg-sky text-navy'
+                      : 'bg-cream/15 text-cream'
+                  }`}
+                >
+                  {effectivePlan === 'featured' ? (
+                    <Award className="w-3 h-3" />
+                  ) : effectivePlan === 'partner' ? (
+                    <BadgeCheck className="w-3 h-3" />
+                  ) : null}
+                  Plan {planMeta.label}
+                </span>
+                {activeStudio.featured_until && effectivePlan === 'featured' && (
+                  <span className="text-[10px] text-cream/70">
+                    hasta{' '}
+                    {new Date(activeStudio.featured_until).toLocaleDateString(
+                      'es-MX',
+                      { day: 'numeric', month: 'short', year: 'numeric' }
+                    )}
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-cream/75 mt-1 leading-snug">
+                {planMeta.summary}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowPlanDetails((prev) => !prev)}
+              className="text-[11px] font-semibold text-cream/90 underline shrink-0"
+            >
+              {showPlanDetails ? 'Ocultar' : 'Ver planes'}
+            </button>
+          </div>
+
+          {showPlanDetails && (
+            <div className="pt-2 space-y-2">
+              {['free', 'partner', 'featured'].map((tierKey) => {
+                const info = PLAN_TIERS[tierKey];
+                const isCurrent = effectivePlan === tierKey;
+                return (
+                  <div
+                    key={tierKey}
+                    className={`p-3 rounded-xl border text-xs ${
+                      isCurrent
+                        ? 'bg-cream/15 border-coral/60'
+                        : 'bg-white/5 border-cream/10'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="font-bold text-cream">
+                        {info.label}
+                      </span>
+                      {isCurrent && (
+                        <span className="text-[9px] uppercase font-bold px-2 py-0.5 rounded-full bg-coral text-white">
+                          Plan actual
+                        </span>
+                      )}
+                    </div>
+                    <ul className="space-y-1 text-[11px] text-cream/80">
+                      {info.benefits.map((b) => (
+                        <li key={b} className="flex items-start gap-1.5">
+                          <Check className="w-3 h-3 text-coral shrink-0 mt-0.5" />
+                          <span>{b}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })}
+
+              {effectivePlan !== 'featured' && (
+                <a
+                  href={upgradeMailto}
+                  className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-coral text-white text-xs font-semibold hover:opacity-95 transition"
+                >
+                  <Mail className="w-3.5 h-3.5" /> Solicitar upgrade de plan
+                </a>
+              )}
+            </div>
+          )}
         </div>
       )}
 
-      {/* Métricas del mes en curso */}
-      <section className="grid grid-cols-3 gap-2.5">
-        <div className="bg-white rounded-2xl p-3.5 border border-navy/5 shadow-sm">
-          <p className="text-2xl font-bold text-navy leading-none">
+      {/* Métricas reales del mes en curso (siempre is_demo = false) */}
+      <section className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div className="bg-white rounded-2xl p-3 border border-navy/5 shadow-sm">
+          <p className="text-xl font-bold text-navy leading-none">
             {monthCheckinsCount}
           </p>
           <p className="text-[10px] uppercase tracking-wider text-navy/55 mt-1.5">
-            Check-ins mes
+            Check-ins reales
           </p>
         </div>
 
-        <div className="bg-white rounded-2xl p-3.5 border border-navy/5 shadow-sm">
-          <p className="text-2xl font-bold text-navy leading-none">
+        <div className="bg-white rounded-2xl p-3 border border-navy/5 shadow-sm">
+          <p className="text-xl font-bold text-navy leading-none">
             {monthUniqueUsersCount}
           </p>
           <p className="text-[10px] uppercase tracking-wider text-navy/55 mt-1.5">
@@ -338,153 +823,926 @@ export default function MyStudioPortalPage() {
           </p>
         </div>
 
-        <div className="bg-white rounded-2xl p-3.5 border border-navy/5 shadow-sm">
-          <p className="text-2xl font-bold text-coral leading-none">
+        <div className="bg-white rounded-2xl p-3 border border-navy/5 shadow-sm">
+          <p className="text-xl font-bold text-coral leading-none">
             {monthRedemptionsCount}
           </p>
           <p className="text-[10px] uppercase tracking-wider text-navy/55 mt-1.5">
-            Canjes mes
+            Canjes meta
+          </p>
+        </div>
+
+        <div className="bg-white rounded-2xl p-3 border border-navy/5 shadow-sm">
+          <p className="text-xl font-bold text-navy leading-none">
+            {monthPromoClaimsCount}
+          </p>
+          <p className="text-[10px] uppercase tracking-wider text-navy/55 mt-1.5">
+            Cupones mes
           </p>
         </div>
       </section>
 
-      {/* Diseñador de Recompensas / Promociones Mensuales */}
-      <section className="bg-white rounded-2xl p-4 border border-navy/10 shadow-sm space-y-4">
-        <div>
-          <div className="flex items-center gap-1.5 text-navy">
-            <Gift className="w-4 h-4 text-coral shrink-0" />
-            <h2
-              className="text-xl font-semibold leading-none"
-              style={{ fontFamily: 'var(--font-serif), serif' }}
-            >
-              Promociones por check-in
-            </h2>
-          </div>
-          <p className="text-xs text-navy/60 mt-1.5 leading-relaxed">
-            Define cuántas visitas mensuales en tu estudio desbloquean cada beneficio para los miembros de Orza.
-          </p>
-        </div>
-
-        {/* Lista de metas actuales */}
-        {rewardDrafts.length === 0 ? (
-          <div className="p-4 rounded-xl bg-cream/60 text-center text-xs text-navy/60">
-            Aún no tienes recompensas mensuales activas. Agrega tu primera meta abajo.
-          </div>
-        ) : (
-          <div className="space-y-2.5">
-            {rewardDrafts.map((tier, idx) => (
-              <div
-                key={idx}
-                className="p-3 rounded-xl bg-cream/70 border border-navy/5 flex items-center gap-2"
-              >
-                <div className="w-20 shrink-0">
-                  <label className="block text-[9px] uppercase font-bold text-navy/45 mb-0.5">
-                    Check-ins
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={tier.checkins}
-                    onChange={(e) =>
-                      handleUpdateTierField(idx, 'checkins', e.target.value)
-                    }
-                    className="w-full px-2 py-1.5 rounded-lg bg-white border border-navy/10 text-xs font-semibold text-navy outline-none"
-                  />
-                </div>
-
-                <div className="flex-1 min-w-0">
-                  <label className="block text-[9px] uppercase font-bold text-navy/45 mb-0.5">
-                    Recompensa
-                  </label>
-                  <input
-                    type="text"
-                    value={tier.reward}
-                    onChange={(e) =>
-                      handleUpdateTierField(idx, 'reward', e.target.value)
-                    }
-                    placeholder="Ej. 1 bebida o cortesía"
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-navy/10 text-xs font-medium text-navy outline-none"
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => handleRemoveTier(idx)}
-                  className="p-2 rounded-lg text-navy/40 hover:text-coral hover:bg-coral/10 transition mt-3.5 shrink-0"
-                  title="Eliminar meta"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Formulario para agregar una nueva meta */}
-        <form
-          onSubmit={handleAddRewardTier}
-          className="pt-3 border-t border-navy/10 space-y-2.5"
+      {/* Selector de pestaña del Portal B2B */}
+      <div className="grid grid-cols-3 rounded-xl bg-white p-1 border border-navy/10 gap-1">
+        <button
+          type="button"
+          onClick={() => setActiveTab('operacion')}
+          className={`py-2 rounded-lg text-[11px] font-semibold transition flex items-center justify-center gap-1 ${
+            activeTab === 'operacion' ? 'bg-navy text-cream' : 'text-navy/60'
+          }`}
         >
-          <p className="text-[11px] font-semibold text-navy/75">
-            Agregar nueva meta mensual
-          </p>
-          <div className="flex gap-2">
-            <input
-              type="number"
-              min={1}
-              value={newCheckins}
-              onChange={(e) => setNewCheckins(e.target.value)}
-              placeholder="Visitas"
-              className="w-20 px-2.5 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs font-semibold text-navy outline-none"
-            />
+          <SlidersHorizontal className="w-3.5 h-3.5" /> Operación
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('coaches')}
+          className={`py-2 rounded-lg text-[11px] font-semibold transition flex items-center justify-center gap-1 ${
+            activeTab === 'coaches' ? 'bg-navy text-cream' : 'text-navy/60'
+          }`}
+        >
+          <Users className="w-3.5 h-3.5" /> Coaches ({coaches.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('promociones')}
+          className={`py-2 rounded-lg text-[11px] font-semibold transition flex items-center justify-center gap-1 ${
+            activeTab === 'promociones' ? 'bg-navy text-cream' : 'text-navy/60'
+          }`}
+        >
+          <Ticket className="w-3.5 h-3.5" /> Promos ({promotions.length})
+        </button>
+      </div>
+
+      {/* PESTAÑA 1: DATOS OPERATIVOS + DROP-IN + MEMBRESÍAS */}
+      {activeTab === 'operacion' && (
+        <div className="space-y-4">
+          {/* Bloque Drop-in */}
+          <section className="bg-white rounded-2xl p-4 border border-navy/10 shadow-sm space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-navy">
+                <Tag className="w-4 h-4 text-coral shrink-0" />
+                <h2
+                  className="text-xl font-semibold leading-none"
+                  style={{ fontFamily: 'var(--font-serif), serif' }}
+                >
+                  Clase suelta (Drop-in)
+                </h2>
+              </div>
+              {isPaidPlan && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-coral/15 text-coral">
+                  Destacado
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div className="col-span-2">
+                <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
+                  Precio clase suelta
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="1"
+                  value={dropinPriceDraft}
+                  onChange={(e) => setDropinPriceDraft(e.target.value)}
+                  placeholder="Ej. 380"
+                  className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
+                  Moneda
+                </label>
+                <select
+                  value={dropinCurrencyDraft}
+                  onChange={(e) => setDropinCurrencyDraft(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs font-semibold text-navy outline-none"
+                >
+                  <option value="MXN">MXN</option>
+                  <option value="USD">USD</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
+                Link directo de reserva / compra
+              </label>
+              <input
+                type="url"
+                value={dropinUrlDraft}
+                onChange={(e) => setDropinUrlDraft(e.target.value)}
+                placeholder="https://tuestudio.com/reservar"
+                className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
+                Notas de clase suelta
+              </label>
+              <textarea
+                rows={2}
+                value={dropinNotesDraft}
+                onChange={(e) => setDropinNotesDraft(e.target.value)}
+                placeholder="Ej. Incluye préstamo de zapatos, agua y toalla en tu primera visita."
+                className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none resize-none"
+              />
+            </div>
+          </section>
+
+          {/* Identidad, fotos y Vibe */}
+          <section className="bg-white rounded-2xl p-4 border border-navy/10 shadow-sm space-y-3">
+            <div className="flex items-center gap-1.5 text-navy">
+              <Sparkles className="w-4 h-4 text-coral shrink-0" />
+              <h2
+                className="text-xl font-semibold leading-none"
+                style={{ fontFamily: 'var(--font-serif), serif' }}
+              >
+                Perfil operativo y fotos
+              </h2>
+            </div>
+
+            <div>
+              <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
+                Mensaje / Vibe en tu ficha
+              </label>
+              <textarea
+                rows={3}
+                value={styleVibeDraft}
+                onChange={(e) => setStyleVibeDraft(e.target.value)}
+                placeholder="Describe la energía de tu estudio, música o qué distingue a tu comunidad..."
+                className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none resize-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
+                URL de foto de portada
+              </label>
+              <input
+                type="url"
+                value={imageUrlDraft}
+                onChange={(e) => setImageUrlDraft(e.target.value)}
+                placeholder="https://..."
+                className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
+                  URL de logo oficial
+                </label>
+                <input
+                  type="url"
+                  value={logoUrlDraft}
+                  onChange={(e) => setLogoUrlDraft(e.target.value)}
+                  placeholder="https://..."
+                  className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
+                  Sitio web oficial
+                </label>
+                <input
+                  type="url"
+                  value={websiteUrlDraft}
+                  onChange={(e) => setWebsiteUrlDraft(e.target.value)}
+                  placeholder="https://..."
+                  className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
+                  Ventana de reserva
+                </label>
+                <input
+                  type="text"
+                  value={bookingWindowDraft}
+                  onChange={(e) => setBookingWindowDraft(e.target.value)}
+                  placeholder="Ej. 7 días antes"
+                  className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
+                  Cancelación
+                </label>
+                <input
+                  type="text"
+                  value={cancellationPolicyDraft}
+                  onChange={(e) => setCancellationPolicyDraft(e.target.value)}
+                  placeholder="Ej. 12h antes sin cargo"
+                  className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between bg-cream/60 px-3 py-2.5 rounded-xl">
+              <span className="text-xs font-medium text-navy">
+                ¿Requiere equipo especial?
+              </span>
+              <input
+                type="checkbox"
+                checked={equipmentRequiredDraft}
+                onChange={(e) => setEquipmentRequiredDraft(e.target.checked)}
+                className="w-4 h-4 accent-coral"
+              />
+            </div>
+
             <input
               type="text"
-              value={newRewardTitle}
-              onChange={(e) => setNewRewardTitle(e.target.value)}
-              placeholder="Ej. 1 batido, café o acceso especial"
-              className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
+              value={equipmentDetailsDraft}
+              onChange={(e) => setEquipmentDetailsDraft(e.target.value)}
+              placeholder="Detalle de equipo (ej. Calcetines antiderrapantes, guantes...)"
+              className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
             />
+
+            <div className="flex items-center justify-between bg-cream/60 px-3 py-2.5 rounded-xl">
+              <span className="text-xs font-medium text-navy">Pet Friendly</span>
+              <input
+                type="checkbox"
+                checked={petFriendlyDraft}
+                onChange={(e) => setPetFriendlyDraft(e.target.checked)}
+                className="w-4 h-4 accent-coral"
+              />
+            </div>
+          </section>
+
+          {/* Reglas de Membresías */}
+          <section className="bg-white rounded-2xl p-4 border border-navy/10 shadow-sm space-y-3">
+            <h2
+              className="text-xl font-semibold text-navy leading-none"
+              style={{ fontFamily: 'var(--font-serif), serif' }}
+            >
+              Membresías aceptadas
+            </h2>
+
+            <div className="p-3 rounded-xl bg-cream/60 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-navy">Wellhub</span>
+                <select
+                  value={wellhubTierDraft}
+                  onChange={(e) => setWellhubTierDraft(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-lg bg-white border border-navy/10 text-xs font-semibold text-navy outline-none"
+                >
+                  {WELLHUB_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt === 'No' ? 'No incluido' : opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <input
+                type="text"
+                value={wellhubRulesDraft}
+                onChange={(e) => setWellhubRulesDraft(e.target.value)}
+                placeholder="Reglas Wellhub (ej. 1 clase por día, horarios...)"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-navy/10 text-xs text-navy outline-none"
+              />
+            </div>
+
+            <div className="p-3 rounded-xl bg-cream/60 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-navy">TotalPass</span>
+                <select
+                  value={totalpassTierDraft}
+                  onChange={(e) => setTotalpassTierDraft(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-lg bg-white border border-navy/10 text-xs font-semibold text-navy outline-none"
+                >
+                  {TOTALPASS_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt === 'No' ? 'No incluido' : opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <input
+                type="text"
+                value={totalpassRulesDraft}
+                onChange={(e) => setTotalpassRulesDraft(e.target.value)}
+                placeholder="Reglas TotalPass..."
+                className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-navy/10 text-xs text-navy outline-none"
+              />
+            </div>
+
+            <div className="p-3 rounded-xl bg-cream/60 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-2 text-xs font-bold text-navy">
+                  <input
+                    type="checkbox"
+                    checked={fitpassAcceptedDraft}
+                    onChange={(e) => setFitpassAcceptedDraft(e.target.checked)}
+                    className="w-4 h-4 accent-coral"
+                  />
+                  Fitpass
+                </label>
+                {fitpassAcceptedDraft && (
+                  <select
+                    value={fitpassTierDraft}
+                    onChange={(e) => setFitpassTierDraft(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-navy/10 text-xs font-semibold text-navy outline-none"
+                  >
+                    {FITPASS_OPTIONS.map((opt) => (
+                      <option key={opt || 'any'} value={opt}>
+                        {opt || 'Cualquier nivel'}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              <input
+                type="text"
+                value={fitpassRulesDraft}
+                onChange={(e) => setFitpassRulesDraft(e.target.value)}
+                placeholder="Reglas Fitpass..."
+                className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-navy/10 text-xs text-navy outline-none"
+              />
+            </div>
+          </section>
+
+          <button
+            type="button"
+            onClick={handleSaveStudioConfig}
+            disabled={saving}
+            className="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-coral text-white text-xs font-semibold shadow-sm hover:opacity-95 transition disabled:opacity-50"
+          >
+            {savedNotice ? (
+              <>
+                <Check className="w-4 h-4" /> Cambios guardados en Orza
+              </>
+            ) : (
+              <>
+                <Save className="w-4 h-4" />{' '}
+                {saving ? 'Guardando...' : 'Guardar datos operativos y Drop-in'}
+              </>
+            )}
+          </button>
+        </div>
+      )}
+
+      {/* PESTAÑA 2: GESTIÓN DE COACHES (primary_studio_id = studio.id) */}
+      {activeTab === 'coaches' && (
+        <div className="space-y-4">
+          <form
+            onSubmit={handleAddCoach}
+            className="bg-white rounded-2xl p-4 border border-navy/10 shadow-sm space-y-3"
+          >
+            <div className="flex items-center gap-1.5 text-navy">
+              <Users className="w-4 h-4 text-coral shrink-0" />
+              <h2
+                className="text-xl font-semibold leading-none"
+                style={{ fontFamily: 'var(--font-serif), serif' }}
+              >
+                Agregar coach
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="text"
+                required
+                value={newCoachName}
+                onChange={(e) => setNewCoachName(e.target.value)}
+                placeholder="Nombre del coach *"
+                className="px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
+              />
+              <input
+                type="text"
+                value={newCoachIg}
+                onChange={(e) => setNewCoachIg(e.target.value)}
+                placeholder="Instagram (@usuario)"
+                className="px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
+              />
+            </div>
+
+            <input
+              type="text"
+              value={newCoachDisciplines}
+              onChange={(e) => setNewCoachDisciplines(e.target.value)}
+              placeholder="Disciplinas separadas por coma (ej. Pilates, Barre)"
+              className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
+            />
+
+            <input
+              type="text"
+              value={newCoachVibes}
+              onChange={(e) => setNewCoachVibes(e.target.value)}
+              placeholder="Vibes separados por coma (ej. Reggaeton, Intenso, Técnico)"
+              className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
+            />
+
+            <input
+              type="url"
+              value={newCoachAvatar}
+              onChange={(e) => setNewCoachAvatar(e.target.value)}
+              placeholder="URL de foto / avatar (opcional)"
+              className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
+            />
+
             <button
               type="submit"
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-navy text-cream text-xs font-semibold shrink-0 hover:opacity-95 transition"
+              disabled={savingCoach}
+              className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-navy text-cream text-xs font-semibold hover:opacity-95 transition disabled:opacity-50"
             >
-              <Plus className="w-3.5 h-3.5" /> Agregar
+              <Plus className="w-3.5 h-3.5" />
+              {savingCoach ? 'Guardando...' : 'Agregar coach al estudio'}
             </button>
-          </div>
-        </form>
-      </section>
+          </form>
 
-      {/* Descripción / Vibe del estudio */}
-      <section className="bg-white rounded-2xl p-4 border border-navy/10 shadow-sm space-y-2">
-        <label className="flex items-center gap-1.5 text-xs font-semibold text-navy">
-          <Sparkles className="w-3.5 h-3.5 text-coral" /> Mensaje / Vibe en tu ficha
-        </label>
-        <textarea
-          rows={3}
-          value={styleVibeDraft}
-          onChange={(e) => setStyleVibeDraft(e.target.value)}
-          placeholder="Describe la energía de tu estudio, música o qué distingue a tu comunidad..."
-          className="w-full px-3 py-2.5 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none resize-none"
-        />
-      </section>
+          <section className="space-y-2.5">
+            {coaches.length === 0 ? (
+              <div className="bg-white rounded-2xl p-6 text-center border border-navy/5">
+                <p className="text-xs text-navy/60">
+                  Aún no has registrado coaches. Agrégalos para que los miembros puedan calificarlos en sus reseñas.
+                </p>
+              </div>
+            ) : (
+              coaches.map((coach) => {
+                const ig = normalizeInstagramHandle(coach.instagram_handle);
+                const vibesList = normalizeVibesList(coach.vibes);
+                return (
+                  <div
+                    key={coach.id}
+                    className={`bg-white rounded-2xl p-3.5 border shadow-sm space-y-2 ${
+                      coach.is_active
+                        ? 'border-navy/10'
+                        : 'border-navy/5 opacity-65'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className="text-xs font-bold text-navy truncate">
+                            {coach.name}
+                          </p>
+                          <span
+                            className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                              coach.is_active
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : 'bg-navy/10 text-navy/60'
+                            }`}
+                          >
+                            {coach.is_active ? 'Activo' : 'Pausado'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-navy/55 mt-0.5">
+                          {ig ? `@${ig}` : 'Sin Instagram'}
+                          {coach.avg_rating && Number(coach.avg_rating) > 0
+                            ? ` · ★ ${Number(coach.avg_rating).toFixed(1)}`
+                            : ''}
+                        </p>
+                      </div>
 
-      {/* Botón Guardar */}
-      <button
-        onClick={handleSaveStudioConfig}
-        disabled={saving}
-        className="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-coral text-white text-xs font-semibold shadow-sm hover:opacity-95 transition disabled:opacity-50"
-      >
-        {savedNotice ? (
-          <>
-            <Check className="w-4 h-4" /> Cambios guardados en Orza
-          </>
-        ) : (
-          <>
-            <Save className="w-4 h-4" />{' '}
-            {saving ? 'Guardando...' : 'Guardar promociones y perfil'}
-          </>
-        )}
-      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleCoachActive(coach)}
+                          className="p-1.5 rounded-lg bg-cream text-navy/70 hover:text-navy transition"
+                          title={coach.is_active ? 'Pausar coach' : 'Activar coach'}
+                        >
+                          {coach.is_active ? (
+                            <PauseCircle className="w-4 h-4" />
+                          ) : (
+                            <PlayCircle className="w-4 h-4" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCoach(coach)}
+                          className="p-1.5 rounded-lg bg-coral/10 text-coral hover:bg-coral hover:text-white transition"
+                          title="Eliminar coach"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {(Array.isArray(coach.disciplines) &&
+                      coach.disciplines.length > 0) ||
+                    vibesList.length > 0 ? (
+                      <div className="flex flex-wrap gap-1">
+                        {(coach.disciplines || []).map((d) => (
+                          <span
+                            key={`d-${d}`}
+                            className="text-[10px] px-2 py-0.5 rounded-md bg-navy/5 text-navy font-medium"
+                          >
+                            {d}
+                          </span>
+                        ))}
+                        {vibesList.map((v) => (
+                          <span
+                            key={`v-${v}`}
+                            className="text-[10px] px-2 py-0.5 rounded-full bg-cream text-navy/70 border border-navy/10"
+                          >
+                            {v}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* PESTAÑA 3: PROMOCIONES / CUPONES + RECOMPENSAS MENSUALES */}
+      {activeTab === 'promociones' && (
+        <div className="space-y-5">
+          {/* Crear promoción / cupón */}
+          <form
+            onSubmit={handleCreatePromotion}
+            className="bg-white rounded-2xl p-4 border border-navy/10 shadow-sm space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-navy">
+                <Ticket className="w-4 h-4 text-coral shrink-0" />
+                <h2
+                  className="text-xl font-semibold leading-none"
+                  style={{ fontFamily: 'var(--font-serif), serif' }}
+                >
+                  Nueva promoción o cupón
+                </h2>
+              </div>
+              {!isPaidPlan && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                  <Lock className="w-3 h-3" /> Plan Free (máx. 1)
+                </span>
+              )}
+            </div>
+
+            {!isPaidPlan && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-relaxed">
+                En plan <strong>Free</strong> puedes mantener 1 promoción básica activa. Los planes{' '}
+                <strong>Partner</strong> y <strong>Featured</strong> desbloquean cupones con código, ofertas de Primera Clase, límites de canje y promociones ilimitadas.
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
+                  Tipo
+                </label>
+                <select
+                  value={promoType}
+                  onChange={(e) => setPromoType(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs font-semibold text-navy outline-none"
+                >
+                  <option value="promo">Promoción general</option>
+                  <option value="coupon" disabled={!isPaidPlan}>
+                    Cupón con código {!isPaidPlan ? '(Partner)' : ''}
+                  </option>
+                  <option value="first_class" disabled={!isPaidPlan}>
+                    Primera clase {!isPaidPlan ? '(Partner)' : ''}
+                  </option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
+                  Etiqueta descuento
+                </label>
+                <input
+                  type="text"
+                  value={promoDiscountLabel}
+                  onChange={(e) => setPromoDiscountLabel(e.target.value)}
+                  placeholder="Ej. 20% OFF / 2x1"
+                  className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
+                />
+              </div>
+            </div>
+
+            <input
+              type="text"
+              required
+              value={promoTitle}
+              onChange={(e) => setPromoTitle(e.target.value)}
+              placeholder="Título de la promoción *"
+              className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
+            />
+
+            {isPaidPlan && (
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={promoCode}
+                  onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
+                  placeholder="Código (ej. ORZA20)"
+                  className="px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs font-mono uppercase text-navy outline-none"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  value={promoMaxRedemptions}
+                  onChange={(e) => setPromoMaxRedemptions(e.target.value)}
+                  placeholder="Límite canjes (opcional)"
+                  className="px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
+                />
+              </div>
+            )}
+
+            <textarea
+              rows={2}
+              value={promoDescription}
+              onChange={(e) => setPromoDescription(e.target.value)}
+              placeholder="Descripción breve del beneficio..."
+              className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none resize-none"
+            />
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
+                  Válido hasta
+                </label>
+                <input
+                  type="date"
+                  value={promoValidUntil}
+                  onChange={(e) => setPromoValidUntil(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
+                  Términos
+                </label>
+                <input
+                  type="text"
+                  value={promoTerms}
+                  onChange={(e) => setPromoTerms(e.target.value)}
+                  placeholder="Ej. Solo nuevos alumnos"
+                  className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingPromo}
+              className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-navy text-cream text-xs font-semibold hover:opacity-95 transition disabled:opacity-50"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              {savingPromo ? 'Publicando...' : 'Publicar promoción'}
+            </button>
+          </form>
+
+          {/* Lista de promociones del estudio */}
+          <section className="space-y-2.5">
+            {promotions.length === 0 ? (
+              <div className="bg-white rounded-2xl p-5 text-center border border-navy/5">
+                <p className="text-xs text-navy/60">
+                  Aún no tienes promociones ni cupones creados.
+                </p>
+              </div>
+            ) : (
+              promotions.map((promo) => (
+                <div
+                  key={promo.id}
+                  className={`bg-white rounded-2xl p-3.5 border shadow-sm space-y-2 ${
+                    promo.is_active
+                      ? 'border-navy/10'
+                      : 'border-navy/5 opacity-65'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                            promo.is_active
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-navy/10 text-navy/60'
+                          }`}
+                        >
+                          {promo.is_active ? 'Activa' : 'Pausada'}
+                        </span>
+                        {promo.discount_label && (
+                          <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-coral text-white">
+                            {promo.discount_label}
+                          </span>
+                        )}
+                        {promo.coupon_code && (
+                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-cream text-navy">
+                            {promo.coupon_code}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs font-bold text-navy mt-1">
+                        {promo.title}
+                      </p>
+                      {promo.valid_until && (
+                        <p className="text-[10px] text-navy/55 mt-0.5">
+                          Vence:{' '}
+                          {new Date(promo.valid_until).toLocaleDateString('es-MX', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                          })}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePromotionActive(promo)}
+                        className="p-1.5 rounded-lg bg-cream text-navy/70 hover:text-navy transition"
+                        title={
+                          promo.is_active
+                            ? 'Pausar promoción'
+                            : 'Activar promoción'
+                        }
+                      >
+                        {promo.is_active ? (
+                          <PauseCircle className="w-4 h-4" />
+                        ) : (
+                          <PlayCircle className="w-4 h-4" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeletePromotion(promo)}
+                        className="p-1.5 rounded-lg bg-coral/10 text-coral hover:bg-coral hover:text-white transition"
+                        title="Eliminar promoción"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </section>
+
+          {/* Últimos reclamos de cupones (solo lectura para validación en recepción) */}
+          {recentClaims.length > 0 && (
+            <section className="bg-white rounded-2xl p-4 border border-navy/10 shadow-sm space-y-2.5">
+              <div className="flex items-center gap-1.5 text-navy">
+                <CheckCircle2 className="w-4 h-4 text-coral shrink-0" />
+                <h3 className="text-xs font-bold uppercase tracking-wider">
+                  Cupones reclamados recientes (validación)
+                </h3>
+              </div>
+              <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                {recentClaims.map((claim) => {
+                  const promo = promosById[claim.promotion_id];
+                  return (
+                    <div
+                      key={claim.id}
+                      className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-cream/60 text-[11px]"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-navy truncate">
+                          {promo?.title || 'Promoción'}
+                          {promo?.coupon_code ? ` (${promo.coupon_code})` : ''}
+                        </p>
+                        <p className="text-[10px] text-navy/55">
+                          ID miembro: {claim.user_id?.slice(0, 8)} ·{' '}
+                          {new Date(claim.claimed_at).toLocaleDateString('es-MX', {
+                            day: 'numeric',
+                            month: 'short',
+                          })}
+                        </p>
+                      </div>
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-navy/10 text-navy shrink-0">
+                        {claim.status}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Diseñador de Recompensas Mensuales por Check-in (monthly_rewards) */}
+          <section className="bg-white rounded-2xl p-4 border border-navy/10 shadow-sm space-y-4">
+            <div>
+              <div className="flex items-center gap-1.5 text-navy">
+                <Gift className="w-4 h-4 text-coral shrink-0" />
+                <h2
+                  className="text-xl font-semibold leading-none"
+                  style={{ fontFamily: 'var(--font-serif), serif' }}
+                >
+                  Recompensas por check-in
+                </h2>
+              </div>
+              <p className="text-xs text-navy/60 mt-1.5 leading-relaxed">
+                Define cuántas visitas mensuales en tu estudio desbloquean cada beneficio para los miembros de Orza.
+              </p>
+            </div>
+
+            {rewardDrafts.length === 0 ? (
+              <div className="p-4 rounded-xl bg-cream/60 text-center text-xs text-navy/60">
+                Aún no tienes recompensas mensuales activas. Agrega tu primera meta abajo.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {rewardDrafts.map((tier, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3 rounded-xl bg-cream/70 border border-navy/5 flex items-center gap-2"
+                  >
+                    <div className="w-20 shrink-0">
+                      <label className="block text-[9px] uppercase font-bold text-navy/45 mb-0.5">
+                        Check-ins
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={tier.checkins}
+                        onChange={(e) =>
+                          handleUpdateTierField(idx, 'checkins', e.target.value)
+                        }
+                        className="w-full px-2 py-1.5 rounded-lg bg-white border border-navy/10 text-xs font-semibold text-navy outline-none"
+                      />
+                    </div>
+
+                    <div className="flex-1 min-w-0">
+                      <label className="block text-[9px] uppercase font-bold text-navy/45 mb-0.5">
+                        Recompensa
+                      </label>
+                      <input
+                        type="text"
+                        value={tier.reward}
+                        onChange={(e) =>
+                          handleUpdateTierField(idx, 'reward', e.target.value)
+                        }
+                        placeholder="Ej. 1 bebida o cortesía"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-navy/10 text-xs font-medium text-navy outline-none"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveTier(idx)}
+                      className="p-2 rounded-lg text-navy/40 hover:text-coral hover:bg-coral/10 transition mt-3.5 shrink-0"
+                      title="Eliminar meta"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <form
+              onSubmit={handleAddRewardTier}
+              className="pt-3 border-t border-navy/10 space-y-2.5"
+            >
+              <p className="text-[11px] font-semibold text-navy/75">
+                Agregar nueva meta mensual
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  value={newCheckins}
+                  onChange={(e) => setNewCheckins(e.target.value)}
+                  placeholder="Visitas"
+                  className="w-20 px-2.5 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs font-semibold text-navy outline-none"
+                />
+                <input
+                  type="text"
+                  value={newRewardTitle}
+                  onChange={(e) => setNewRewardTitle(e.target.value)}
+                  placeholder="Ej. 1 batido, café o acceso especial"
+                  className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-navy text-cream text-xs font-semibold shrink-0 hover:opacity-95 transition"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Agregar
+                </button>
+              </div>
+            </form>
+
+            <button
+              type="button"
+              onClick={handleSaveStudioConfig}
+              disabled={saving}
+              className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-coral text-white text-xs font-semibold shadow-sm hover:opacity-95 transition disabled:opacity-50"
+            >
+              {savedNotice ? (
+                <>
+                  <Check className="w-4 h-4" /> Recompensas guardadas
+                </>
+              ) : (
+                <>
+                  <Save className="w-4 h-4" />{' '}
+                  {saving ? 'Guardando...' : 'Guardar metas de check-in'}
+                </>
+              )}
+            </button>
+          </section>
+        </div>
+      )}
     </main>
   );
 }
