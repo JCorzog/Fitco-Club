@@ -3,6 +3,11 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
+import { useOrzaLang, UI_COPY } from '../../lib/i18n';
+import {
+  generateTop4StoryBlob as generateEditorialTop4Blob,
+  shareOrDownloadStoryBlob,
+} from '../../lib/storyCard';
 import {
   Compass,
   BookOpen,
@@ -225,9 +230,12 @@ async function generateTop4StoryBlob(studios) {
 }
 
 export default function Top4Page() {
+  const { lang } = useOrzaLang();
+  const navCopy = UI_COPY[lang]?.nav || UI_COPY.es.nav;
   const [studios, setStudios] = useState([]);
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState(null);
+  const [userName, setUserName] = useState('');
   const [sharing, setSharing] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
 
@@ -243,9 +251,13 @@ export default function Top4Page() {
       setUserId(session.user.id);
       const { data: profile } = await supabase
         .from('profiles')
-        .select('top4')
+        .select('top4, name')
         .eq('id', session.user.id)
         .single();
+
+      if (profile?.name) {
+        setUserName(profile.name);
+      }
 
       if (profile && Array.isArray(profile.top4)) {
         const merged = Array.from(new Set([...profile.top4, ...saved])).slice(0, 4);
@@ -261,6 +273,7 @@ export default function Top4Page() {
       }
     } else {
       setUserId(null);
+      setUserName('');
     }
 
     if (saved.length === 0) {
@@ -306,29 +319,13 @@ export default function Top4Page() {
 
     setSharing(true);
     try {
-      const blob = await generateTop4StoryBlob(studios);
-      if (!blob) return;
-
-      const file = new File([blob], 'mi-top4-orza.png', {
-        type: 'image/png',
-      });
-
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          files: [file],
-          title: 'Mi Top 4 en Orza',
-          text: 'Mi Top 4 de estudios en CDMX · Orza — The Fitness Guide',
-        });
-      } else {
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = 'mi-top4-orza.png';
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        URL.revokeObjectURL(url);
-      }
+      const blob = await generateEditorialTop4Blob({ userName, studios });
+      await shareOrDownloadStoryBlob(
+        blob,
+        'mi-top4-orza.png',
+        'Mi Top 4 en Orza',
+        'Mi Top 4 de estudios en CDMX · Orza — The Fitness Guide'
+      );
     } catch (err) {
       if (err?.name !== 'AbortError') {
         console.error('Error al generar tarjeta:', err);
@@ -514,19 +511,19 @@ export default function Top4Page() {
         <div className="max-w-md mx-auto flex justify-around py-3 text-[11px] font-medium text-navy/50">
           <Link href="/" className="flex flex-col items-center gap-1">
             <Compass className="w-5 h-5" />
-            Explorar
+            {navCopy.explore}
           </Link>
           <Link href="/passport" className="flex flex-col items-center gap-1">
             <BookOpen className="w-5 h-5" />
-            Passport
+            {navCopy.passport}
           </Link>
           <Link href="/top4" className="flex flex-col items-center gap-1 text-navy">
             <Trophy className="w-5 h-5" />
-            Top 4
+            {navCopy.top4}
           </Link>
           <Link href="/perfil" className="flex flex-col items-center gap-1">
             <User className="w-5 h-5" />
-            Perfil
+            {navCopy.profile}
           </Link>
         </div>
       </nav>
