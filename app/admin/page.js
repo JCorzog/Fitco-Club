@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
+import { PLAN_TIERS } from '../../lib/monetization';
 import {
   ArrowLeft,
   Shield,
@@ -21,6 +22,8 @@ import {
   Eye,
   Stamp,
   History,
+  Award,
+  BadgeCheck,
 } from 'lucide-react';
 
 const ROLE_LABELS = {
@@ -39,7 +42,17 @@ const ACTION_LABELS = {
   CHANGE_ROLE: 'Cambio de rol',
   ASSIGN_STUDIO_OWNER: 'Asignación dueño',
   DELETE_REVIEW: 'Reseña eliminada',
+  CHANGE_STUDIO_PLAN: 'Cambio de plan B2B',
 };
+
+function toDateInputValue(isoString) {
+  if (!isoString) return '';
+  try {
+    return new Date(isoString).toISOString().slice(0, 10);
+  } catch {
+    return '';
+  }
+}
 
 export default function AdminPage() {
   const [authorized, setAuthorized] = useState(false);
@@ -70,6 +83,12 @@ export default function AdminPage() {
   const [ownerLabels, setOwnerLabels] = useState({});
   const [savingStudioId, setSavingStudioId] = useState(null);
   const [savedStudioId, setSavedStudioId] = useState(null);
+
+  // Estados para edición de Plan B2B (plan_tier + featured_until)
+  const [pendingPlans, setPendingPlans] = useState({});
+  const [pendingFeaturedUntil, setPendingFeaturedUntil] = useState({});
+  const [savingPlanStudioId, setSavingPlanStudioId] = useState(null);
+  const [savedPlanStudioId, setSavedPlanStudioId] = useState(null);
 
   // Doble firma, Embajadores y Bitácora
   const [approvals, setApprovals] = useState([]);
@@ -150,7 +169,9 @@ export default function AdminPage() {
         .order('created_at', { ascending: false }),
       supabase
         .from('studios')
-        .select('id, name, slug, zone, owner_id, monthly_rewards')
+        .select(
+          'id, name, slug, zone, owner_id, monthly_rewards, plan_tier, plan_status, featured_until, dropin_price'
+        )
         .order('name', { ascending: true }),
       supabase
         .from('admin_approvals')
@@ -219,6 +240,19 @@ export default function AdminPage() {
       .order('created_at', { ascending: false })
       .limit(40);
     if (data) setAuditLogs(data);
+  }
+
+  async function logAuditEventSafely(action, oldData, newData) {
+    try {
+      await supabase.from('audit_logs').insert({
+        action,
+        actor_role: myRole || 'admin_1',
+        old_data: oldData,
+        new_data: newData,
+      });
+    } catch {
+      // Si audit_logs es poblado exclusivamente por triggers RLS, ignorar silenciosamente
+    }
   }
 
   async function handleDeleteReview(id) {
@@ -303,6 +337,132 @@ export default function AdminPage() {
     await refreshAuditLogs();
   }
 
+  // Cambio de Plan B2B (plan_tier + featured_until) con soporte de doble firma para Admin 2
+  async function handleSaveStudioPlan(studio) {
+    if (!canWrite) return;
+
+    const currentPlan = studio.plan_tier || 'free';
+    const nextPlan = pendingPlans[studio.id] ?? currentPlan;
+
+    const currentDateStr = toDateInputValue(studio.featured_until);
+    const draftDateStr =
+      pendingFeaturedUntil[studio.id] !== undefined
+        ? pendingFeaturedUntil[studio.id]
+        : currentDateStr;
+
+    const nextFeaturedUntilIso =
+      nextPlan === 'featured' && draftDateStr
+        ? new Date(`${draftDateStr}T23:59:59-06:00`).toISOString()
+        : nextPlan === 'featured'
+        ? null
+        : null;
+
+    if (nextPlan === currentPlan && draftDateStr === currentDateStr) {
+      return;
+    }
+
+    setSavingPlanStudioId(studio.id);
+    setSavedPlanStudioId(null);
+
+    // Regla AGENT_RULES.md §2: Admin 2 solicita doble firma (50% + 50%)
+    if (isAdmin2) {
+      const { data: newApproval, error: appErr } = await supabase
+        .from('admin_approvals')
+        .insert({
+          action_type: 'change_studio_plan',
+          target_table: 'studios',
+          target_id: studio.id,
+          payload: {
+            studio: studio.name,
+            old_plan_tier: currentPlan,
+            plan_tier: nextPlan,
+            featured_until: nextFeaturedUntilIso,
+          },
+          requested_by: myUserId,
+        })
+        .select()
+        .single();
+
+      setSavingPlanStudioId(null);
+
+      if (appErr) {
+        alert('Error al crear solicitud de doble firma: ' + appErr.message);
+        return;
+      }
+
+      if (newApproval) {
+        setApprovals((prev) => [newApproval, ...prev]);
+      }
+      alert(
+        'Solicitud de cambio de plan enviada (50%). Falta la firma de Admin 1.'
+      );
+      return;
+    }
+
+    const { error } = await supabase
+      .from('studios')
+      .update({
+        plan_tier: nextPlan,
+        plan_status: 'active',
+        featured_until: nextFeaturedUntilIso,
+      })
+      .eq('id', studio.id);
+
+    setSavingPlanStudioId(null);
+
+    if (error) {
+      alert('No se pudo actualizar el plan del estudio: ' + error.message);
+      return;
+    }
+
+    await logAuditEventSafely(
+      'CHANGE_STUDIO_PLAN',
+      {
+        studio: studio.name,
+        studio_id: studio.id,
+        plan_tier: currentPlan,
+        featured_until: studio.featured_until || null,
+      },
+      {
+        studio: studio.name,
+        studio_id: studio.id,
+        plan_tier: nextPlan,
+        featured_until: nextFeaturedUntilIso,
+      }
+    );
+
+    setStudios((prev) =>
+      prev.map((s) =>
+        s.id === studio.id
+          ? {
+              ...s,
+              plan_tier: nextPlan,
+              plan_status: 'active',
+              featured_until: nextFeaturedUntilIso,
+            }
+          : s
+      )
+    );
+
+    setPendingPlans((prev) => {
+      const copy = { ...prev };
+      delete copy[studio.id];
+      return copy;
+    });
+    setPendingFeaturedUntil((prev) => {
+      const copy = { ...prev };
+      delete copy[studio.id];
+      return copy;
+    });
+
+    setSavedPlanStudioId(studio.id);
+    setTimeout(() => {
+      setSavedPlanStudioId((curr) => (curr === studio.id ? null : curr));
+    }, 2500);
+
+    await refreshAuditLogs();
+  }
+
   async function handleAssignByEmail(studioId, useDualApproval = false) {
     if (!canWrite) return;
 
@@ -375,7 +535,8 @@ export default function AdminPage() {
     );
     setOwnerLabels((prev) => ({
       ...prev,
-      [targetUser.id]: targetUser.email || targetUser.name || targetUser.id.slice(0, 8),
+      [targetUser.id]:
+        targetUser.email || targetUser.name || targetUser.id.slice(0, 8),
     }));
     setEmailInputs((prev) => ({ ...prev, [studioId]: '' }));
     setSavedStudioId(studioId);
@@ -405,7 +566,7 @@ export default function AdminPage() {
     }
   }
 
-  async function handleResolveApproval(approvalId, decision) {
+  async function handleResolveApproval(approval, decision) {
     if (!canWrite) return;
 
     const { error } = await supabase
@@ -415,11 +576,45 @@ export default function AdminPage() {
         approved_by: myUserId,
         resolved_at: new Date().toISOString(),
       })
-      .eq('id', approvalId);
+      .eq('id', approval.id);
 
     if (error) {
       alert('No se pudo procesar la firma: ' + error.message);
       return;
+    }
+
+    // Ejecutar cambio de plan B2B al aprobar doble firma si corresponde
+    if (
+      decision === 'approved' &&
+      approval.action_type === 'change_studio_plan' &&
+      approval.target_id &&
+      approval.payload?.plan_tier
+    ) {
+      const { error: planErr } = await supabase
+        .from('studios')
+        .update({
+          plan_tier: approval.payload.plan_tier,
+          plan_status: 'active',
+          featured_until: approval.payload.featured_until || null,
+        })
+        .eq('id', approval.target_id);
+
+      if (!planErr) {
+        await logAuditEventSafely(
+          'CHANGE_STUDIO_PLAN',
+          {
+            studio: approval.payload.studio || approval.target_id,
+            studio_id: approval.target_id,
+            plan_tier: approval.payload.old_plan_tier || 'free',
+          },
+          {
+            studio: approval.payload.studio || approval.target_id,
+            studio_id: approval.target_id,
+            plan_tier: approval.payload.plan_tier,
+            featured_until: approval.payload.featured_until || null,
+          }
+        );
+      }
     }
 
     await loadAdminData();
@@ -514,7 +709,8 @@ export default function AdminPage() {
     return (
       (s.name || '').toLowerCase().includes(q) ||
       (s.zone || '').toLowerCase().includes(q) ||
-      (s.slug || '').toLowerCase().includes(q)
+      (s.slug || '').toLowerCase().includes(q) ||
+      (s.plan_tier || 'free').toLowerCase().includes(q)
     );
   });
 
@@ -640,8 +836,8 @@ export default function AdminPage() {
       </div>
 
       {/* PESTAÑA 1: RESEÑAS */}
-      {tab === 'reviews' && (
-        reviews.length === 0 ? (
+      {tab === 'reviews' &&
+        (reviews.length === 0 ? (
           <div className="bg-white rounded-2xl p-8 text-center border border-navy/5">
             <p className="text-xs text-navy/55">No hay reseñas publicadas aún.</p>
           </div>
@@ -661,7 +857,7 @@ export default function AdminPage() {
                       Por {rev.author_name || 'Miembro'} ·{' '}
                       <span className="inline-flex items-center gap-0.5 font-semibold text-navy">
                         <Star className="w-3 h-3 fill-coral text-coral" />
-                        {rev.rating}
+                        {rev.studio_rating ?? rev.rating}
                       </span>
                     </p>
                   </div>
@@ -679,6 +875,7 @@ export default function AdminPage() {
                 {rev.coach_name && (
                   <p className="text-[11px] text-navy/65">
                     Coach: <strong>{rev.coach_name}</strong>
+                    {rev.coach_rating ? ` · ★ ${rev.coach_rating}` : ''}
                   </p>
                 )}
 
@@ -688,17 +885,16 @@ export default function AdminPage() {
               </div>
             ))}
           </div>
-        )
-      )}
+        ))}
 
-      {/* PESTAÑA 2: ESTUDIOS */}
+      {/* PESTAÑA 2: ESTUDIOS (Plan B2B + Dueños) */}
       {tab === 'studios' && (
         <div className="space-y-3">
           <div className="relative">
             <Search className="w-4 h-4 absolute left-3.5 top-3 text-navy/40" />
             <input
               type="text"
-              placeholder="Buscar estudio o zona..."
+              placeholder="Buscar estudio, zona o plan (free/partner/featured)..."
               value={studioQuery}
               onChange={(e) => setStudioQuery(e.target.value)}
               className="w-full pl-9 pr-4 py-2.5 rounded-2xl bg-white border border-navy/10 text-xs focus:outline-none focus:border-navy shadow-xs"
@@ -714,6 +910,20 @@ export default function AdminPage() {
                 ? ownerLabels[st.owner_id] || st.owner_id.slice(0, 8)
                 : null;
 
+              const currentPlan = st.plan_tier || 'free';
+              const draftPlan = pendingPlans[st.id] ?? currentPlan;
+              const currentFeaturedDate = toDateInputValue(st.featured_until);
+              const draftFeaturedDate =
+                pendingFeaturedUntil[st.id] !== undefined
+                  ? pendingFeaturedUntil[st.id]
+                  : currentFeaturedDate;
+              const planChanged =
+                draftPlan !== currentPlan ||
+                (draftPlan === 'featured' &&
+                  draftFeaturedDate !== currentFeaturedDate);
+              const isSavingPlan = savingPlanStudioId === st.id;
+              const isSavedPlan = savedPlanStudioId === st.id;
+
               return (
                 <div
                   key={st.id}
@@ -721,16 +931,113 @@ export default function AdminPage() {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-navy truncate">{st.name}</p>
-                      <p className="text-[11px] text-navy/55 truncate">{st.zone}</p>
+                      <p className="text-xs font-bold text-navy truncate">
+                        {st.name}
+                      </p>
+                      <p className="text-[11px] text-navy/55 truncate">
+                        {st.zone}
+                        {st.dropin_price ? ` · Drop-in $${st.dropin_price}` : ''}
+                      </p>
                     </div>
-                    {rewardsCount > 0 && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-coral/15 text-coral shrink-0">
-                        <Gift className="w-3 h-3" /> {rewardsCount}{' '}
-                        {rewardsCount === 1 ? 'meta' : 'metas'}
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span
+                        className={`inline-flex items-center gap-0.5 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                          currentPlan === 'featured'
+                            ? 'bg-coral text-white'
+                            : currentPlan === 'partner'
+                            ? 'bg-sky/40 text-navy'
+                            : 'bg-navy/10 text-navy/70'
+                        }`}
+                      >
+                        {currentPlan === 'featured' ? (
+                          <Award className="w-3 h-3" />
+                        ) : currentPlan === 'partner' ? (
+                          <BadgeCheck className="w-3 h-3" />
+                        ) : null}
+                        {PLAN_TIERS[currentPlan]?.label || currentPlan}
                       </span>
-                    )}
+                      {rewardsCount > 0 && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-coral/15 text-coral">
+                          <Gift className="w-3 h-3" /> {rewardsCount}
+                        </span>
+                      )}
+                    </div>
                   </div>
+
+                  {/* Gestión de Plan B2B (plan_tier + featured_until) */}
+                  {canWrite && (
+                    <div className="p-2.5 rounded-xl bg-cream/70 border border-navy/5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-navy/60">
+                          Plan B2B
+                        </span>
+                        {st.featured_until && currentPlan === 'featured' && (
+                          <span className="text-[10px] text-coral font-semibold">
+                            Destacado hasta{' '}
+                            {new Date(st.featured_until).toLocaleDateString(
+                              'es-MX',
+                              { day: '2-digit', month: 'short', year: 'numeric' }
+                            )}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          value={draftPlan}
+                          onChange={(e) =>
+                            setPendingPlans((prev) => ({
+                              ...prev,
+                              [st.id]: e.target.value,
+                            }))
+                          }
+                          className="px-2.5 py-1.5 rounded-lg bg-white border border-navy/10 text-xs font-semibold text-navy outline-none"
+                        >
+                          <option value="free">Free</option>
+                          <option value="partner">Partner</option>
+                          <option value="featured">Featured</option>
+                        </select>
+
+                        {draftPlan === 'featured' && (
+                          <input
+                            type="date"
+                            value={draftFeaturedDate}
+                            onChange={(e) =>
+                              setPendingFeaturedUntil((prev) => ({
+                                ...prev,
+                                [st.id]: e.target.value,
+                              }))
+                            }
+                            title="Vigencia featured_until"
+                            className="flex-1 min-w-0 px-2 py-1.5 rounded-lg bg-white border border-navy/10 text-[11px] text-navy outline-none"
+                          />
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleSaveStudioPlan(st)}
+                          disabled={isSavingPlan || (!planChanged && !isSavedPlan)}
+                          className={`ml-auto px-3 py-1.5 rounded-lg text-xs font-semibold transition shrink-0 ${
+                            isSavedPlan
+                              ? 'bg-navy text-cream'
+                              : planChanged
+                              ? 'bg-coral text-white'
+                              : 'bg-navy/10 text-navy/35 cursor-not-allowed'
+                          }`}
+                        >
+                          {isSavingPlan ? (
+                            '...'
+                          ) : isSavedPlan ? (
+                            <Check className="w-3.5 h-3.5" />
+                          ) : isAdmin2 ? (
+                            'Solicitar (50%)'
+                          ) : (
+                            'Guardar plan'
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {currentOwnerLabel && (
                     <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-cream/80 text-[11px] text-navy">
@@ -998,6 +1305,16 @@ export default function AdminPage() {
                       </p>
                     )}
 
+                    {log.action === 'CHANGE_STUDIO_PLAN' && (
+                      <p className="text-[11px] text-navy/65">
+                        Estudio: <strong>{log.new_data?.studio}</strong> ·{' '}
+                        <span className="line-through">
+                          {log.old_data?.plan_tier || 'free'}
+                        </span>{' '}
+                        → <strong>{log.new_data?.plan_tier}</strong>
+                      </p>
+                    )}
+
                     {log.action === 'DELETE_REVIEW' && (
                       <p className="text-[11px] text-navy/65 truncate">
                         Reseña de: {log.old_data?.author_name || 'Miembro'} — &ldquo;
@@ -1054,20 +1371,25 @@ export default function AdminPage() {
                     <p className="text-xs text-navy/80">
                       Detalle:{' '}
                       <strong>
-                        {app.payload?.owner_email || JSON.stringify(app.payload)}
+                        {app.action_type === 'change_studio_plan'
+                          ? `${app.payload?.studio || 'Estudio'} (${
+                              app.payload?.old_plan_tier || 'free'
+                            } → ${app.payload?.plan_tier})`
+                          : app.payload?.owner_email ||
+                            JSON.stringify(app.payload)}
                       </strong>
                     </p>
 
                     {canISign && (
                       <div className="flex gap-2 pt-1">
                         <button
-                          onClick={() => handleResolveApproval(app.id, 'approved')}
+                          onClick={() => handleResolveApproval(app, 'approved')}
                           className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-xl bg-navy text-cream text-xs font-semibold"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" /> Firmar (50%)
                         </button>
                         <button
-                          onClick={() => handleResolveApproval(app.id, 'rejected')}
+                          onClick={() => handleResolveApproval(app, 'rejected')}
                           className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-xl bg-coral/15 text-coral text-xs font-semibold"
                         >
                           <XCircle className="w-3.5 h-3.5" /> Rechazar

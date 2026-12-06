@@ -3,6 +3,11 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
+import { useOrzaLang, UI_COPY } from '../../lib/i18n';
+import {
+  generateTop4StoryBlob as generateEditorialTop4Blob,
+  shareOrDownloadStoryBlob,
+} from '../../lib/storyCard';
 import {
   Compass,
   BookOpen,
@@ -38,196 +43,13 @@ function getFallbackImage(name = '', disciplines = [], classes = []) {
   return 'https://images.unsplash.com/photo-1571019614242-c5c5dee9f50b?auto=format&fit=crop&w=800&q=80';
 }
 
-function loadImage(src) {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
-    img.src = src;
-  });
-}
-
-function drawNotchedRect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.arc(x + w, y, r, Math.PI, Math.PI * 0.5, true);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.arc(x + w, y + h, r, Math.PI * 1.5, Math.PI, true);
-  ctx.lineTo(x + r, y + h);
-  ctx.arc(x, y + h, r, 0, Math.PI * 1.5, true);
-  ctx.lineTo(x, y + r);
-  ctx.arc(x, y, r, Math.PI * 0.5, 0, true);
-  ctx.closePath();
-}
-
-function fitText(ctx, text, maxWidth, initialSize, fontTemplate) {
-  let size = initialSize;
-  ctx.font = fontTemplate.replace('{size}', size);
-  while (ctx.measureText(text).width > maxWidth && size > 15) {
-    size -= 1;
-    ctx.font = fontTemplate.replace('{size}', size);
-  }
-  return size;
-}
-
-async function generateTop4StoryBlob(studios) {
-  const width = 1080;
-  const height = 1920;
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-
-  // 1. Fondo alabastro
-  ctx.fillStyle = '#FAF8F5';
-  ctx.fillRect(0, 0, width, height);
-
-  // 2. Marco exterior fino
-  ctx.strokeStyle = '#102132';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(56, 56, width - 112, height - 112);
-
-  // 3. Encabezado
-  ctx.fillStyle = '#102132';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-
-  ctx.font = '600 58px Georgia, "Times New Roman", serif';
-  ctx.fillText('ORZA', width / 2, 165);
-
-  ctx.font = '500 22px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillStyle = 'rgba(16, 33, 50, 0.78)';
-  ctx.fillText('T H E   F I T N E S S   G U I D E', width / 2, 215);
-
-  // 4. Líneas laterales + Logo de Orza
-  const dividerY = 335;
-  ctx.strokeStyle = 'rgba(16, 33, 50, 0.25)';
-  ctx.lineWidth = 2;
-
-  const orzaLogoImg = await loadImage('/orza-logo.png');
-  if (orzaLogoImg) {
-    ctx.beginPath();
-    ctx.moveTo(130, dividerY);
-    ctx.lineTo(width / 2 - 115, dividerY);
-    ctx.moveTo(width / 2 + 115, dividerY);
-    ctx.lineTo(width - 130, dividerY);
-    ctx.stroke();
-
-    const logoSize = 165;
-    ctx.save();
-    ctx.globalCompositeOperation = 'multiply';
-    ctx.drawImage(
-      orzaLogoImg,
-      width / 2 - logoSize / 2,
-      dividerY - logoSize / 2,
-      logoSize,
-      logoSize
-    );
-    ctx.restore();
-  } else {
-    ctx.beginPath();
-    ctx.moveTo(130, dividerY);
-    ctx.lineTo(width - 130, dividerY);
-    ctx.stroke();
-  }
-
-  // 5. Título principal
-  ctx.fillStyle = '#102132';
-  ctx.font = 'italic 62px Georgia, "Times New Roman", serif';
-  ctx.fillText('MI TOP 4 ESTUDIOS', width / 2, 480);
-
-  // 6. Marco editorial interior
-  const boxX = 120;
-  const boxY = 555;
-  const boxW = width - 240;
-  const boxH = 875;
-
-  ctx.strokeStyle = '#102132';
-  ctx.lineWidth = 2.5;
-  drawNotchedRect(ctx, boxX, boxY, boxW, boxH, 28);
-  ctx.stroke();
-
-  // 7. Filas de los 4 estudios
-  const numberColors = ['#D46A56', '#102132', '#5B7083', '#6E8294'];
-  const rowHeight = boxH / 4;
-
-  for (let i = 0; i < 4; i++) {
-    const studio = studios[i];
-    const rowTop = boxY + i * rowHeight;
-    const centerY = rowTop + rowHeight / 2;
-
-    if (i > 0) {
-      ctx.strokeStyle = 'rgba(16, 33, 50, 0.14)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(boxX + 45, rowTop);
-      ctx.lineTo(boxX + boxW - 45, rowTop);
-      ctx.stroke();
-    }
-
-    ctx.textAlign = 'left';
-    ctx.fillStyle = numberColors[i];
-    ctx.font = 'italic 600 92px Georgia, "Times New Roman", serif';
-    ctx.fillText(`0${i + 1}`, boxX + 55, centerY + 4);
-
-    const textX = boxX + 215;
-    const maxTextW = boxW - 275;
-
-    if (studio) {
-      const nameUpper = (studio.name || '').toUpperCase();
-      ctx.fillStyle = '#102132';
-      fitText(
-        ctx,
-        nameUpper,
-        maxTextW,
-        44,
-        '700 {size}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
-      );
-      ctx.fillText(nameUpper, textX, centerY - 22);
-
-      const discipline =
-        Array.isArray(studio.disciplines) && studio.disciplines.length > 0
-          ? studio.disciplines.slice(0, 2).join(' & ')
-          : 'Boutique Studio';
-      const subtitle = [studio.zone, discipline].filter(Boolean).join(' · ');
-
-      ctx.fillStyle = 'rgba(16, 33, 50, 0.78)';
-      fitText(ctx, subtitle, maxTextW, 30, 'italic {size}px Georgia, "Times New Roman", serif');
-      ctx.fillText(subtitle, textX, centerY + 30);
-    } else {
-      ctx.fillStyle = 'rgba(16, 33, 50, 0.3)';
-      ctx.font = 'italic 34px Georgia, "Times New Roman", serif';
-      ctx.fillText('Por descubrir...', textX, centerY);
-    }
-  }
-
-  // 8. Pie de tarjeta (zona segura para Stories)
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#102132';
-  ctx.font = '500 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('DESCUBRE Y SACA TU PASAPORTE EN', width / 2, 1545);
-
-  ctx.font = '700 52px Georgia, "Times New Roman", serif';
-  ctx.fillText('orzaguide.com', width / 2, 1620);
-
-  ctx.font = '500 26px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillStyle = 'rgba(16, 33, 50, 0.85)';
-  ctx.fillText('THE FITNESS GUIDE · CDMX', width / 2, 1682);
-
-  ctx.font = '400 26px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillStyle = 'rgba(16, 33, 50, 0.72)';
-  ctx.fillText('Comparte tu top y etiquétanos ✦', width / 2, 1755);
-
-  return new Promise((resolve) => {
-    canvas.toBlob((blob) => resolve(blob), 'image/png', 1.0);
-  });
-}
-
 export default function Top4Page() {
+  const { lang } = useOrzaLang();
+  const navCopy = UI_COPY[lang]?.nav || UI_COPY.es.nav;
   const [studios, setStudios] = useState([]);
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState(null);
+  const [userName, setUserName] = useState('');
   const [sharing, setSharing] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
 
@@ -243,9 +65,13 @@ export default function Top4Page() {
       setUserId(session.user.id);
       const { data: profile } = await supabase
         .from('profiles')
-        .select('top4')
+        .select('top4, name')
         .eq('id', session.user.id)
         .single();
+
+      if (profile?.name) {
+        setUserName(profile.name);
+      }
 
       if (profile && Array.isArray(profile.top4)) {
         const merged = Array.from(new Set([...profile.top4, ...saved])).slice(0, 4);
@@ -261,6 +87,7 @@ export default function Top4Page() {
       }
     } else {
       setUserId(null);
+      setUserName('');
     }
 
     if (saved.length === 0) {
@@ -306,29 +133,13 @@ export default function Top4Page() {
 
     setSharing(true);
     try {
-      const blob = await generateTop4StoryBlob(studios);
-      if (!blob) return;
-
-      const file = new File([blob], 'mi-top4-orza.png', {
-        type: 'image/png',
-      });
-
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          files: [file],
-          title: 'Mi Top 4 en Orza',
-          text: 'Mi Top 4 de estudios en CDMX · Orza — The Fitness Guide',
-        });
-      } else {
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = 'mi-top4-orza.png';
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        URL.revokeObjectURL(url);
-      }
+      const blob = await generateEditorialTop4Blob({ userName, studios });
+      await shareOrDownloadStoryBlob(
+        blob,
+        'mi-top4-orza.png',
+        'Mi Top 4 en Orza',
+        'Mi Top 4 de estudios en CDMX · Orza — The Fitness Guide'
+      );
     } catch (err) {
       if (err?.name !== 'AbortError') {
         console.error('Error al generar tarjeta:', err);
@@ -514,19 +325,19 @@ export default function Top4Page() {
         <div className="max-w-md mx-auto flex justify-around py-3 text-[11px] font-medium text-navy/50">
           <Link href="/" className="flex flex-col items-center gap-1">
             <Compass className="w-5 h-5" />
-            Explorar
+            {navCopy.explore}
           </Link>
           <Link href="/passport" className="flex flex-col items-center gap-1">
             <BookOpen className="w-5 h-5" />
-            Passport
+            {navCopy.passport}
           </Link>
           <Link href="/top4" className="flex flex-col items-center gap-1 text-navy">
             <Trophy className="w-5 h-5" />
-            Top 4
+            {navCopy.top4}
           </Link>
           <Link href="/perfil" className="flex flex-col items-center gap-1">
             <User className="w-5 h-5" />
-            Perfil
+            {navCopy.profile}
           </Link>
         </div>
       </nav>

@@ -5,6 +5,16 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '../../lib/supabase';
 import {
+  USER_SELECTABLE_TIERS_BY_APP,
+  getEffectivePlanTier,
+} from '../../lib/monetization';
+import {
+  generatePassportStoryBlob,
+  generateTop4StoryBlob,
+  shareOrDownloadStoryBlob,
+} from '../../lib/storyCard';
+import { useOrzaLang, UI_COPY } from '../../lib/i18n';
+import {
   Compass,
   BookOpen,
   Trophy,
@@ -24,6 +34,10 @@ import {
   Copy,
   Sparkles,
   Stamp,
+  Share2,
+  Loader2,
+  Layers,
+  Tag,
 } from 'lucide-react';
 
 const MEMBERSHIPS = ['Wellhub', 'TotalPass', 'Fitpass', 'Directo / Varias'];
@@ -38,8 +52,18 @@ const ZONES = [
   'Otra zona',
 ];
 
+const CLAIM_STATUS_LABELS = {
+  claimed: { label: 'Reclamado', style: 'bg-emerald-50 text-emerald-700' },
+  redeemed: { label: 'Canjeado ✓', style: 'bg-navy/10 text-navy/70' },
+  expired: { label: 'Expirado', style: 'bg-coral/15 text-coral' },
+  canceled: { label: 'Cancelado', style: 'bg-navy/10 text-navy/50' },
+};
+
 export default function PerfilPage() {
   const router = useRouter();
+  const { lang } = useOrzaLang();
+  const navCopy = UI_COPY[lang]?.nav || UI_COPY.es.nav;
+
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [redirectTo, setRedirectTo] = useState(null);
@@ -58,14 +82,25 @@ export default function PerfilPage() {
   // Estado del Perfil
   const [name, setName] = useState('');
   const [membership, setMembership] = useState('Wellhub');
+  const [membershipTier, setMembershipTier] = useState('');
   const [homeZone, setHomeZone] = useState('Polanco');
   const [role, setRole] = useState('user');
   const [ownedStudiosCount, setOwnedStudiosCount] = useState(0);
+  const [ownedTopPlan, setOwnedTopPlan] = useState('free');
+
+  // Contadores reales dinámicos y datos para tarjetas Stories 9:16
+  const [totalRealStudios, setTotalRealStudios] = useState(0);
   const [passportCount, setPassportCount] = useState(0);
+  const [totalVisitsCount, setTotalVisitsCount] = useState(0);
+  const [topPassportStudios, setTopPassportStudios] = useState([]);
   const [top4Count, setTop4Count] = useState(0);
+  const [top4Studios, setTop4Studios] = useState([]);
+  const [exportingStory, setExportingStory] = useState(null); // null | 'passport' | 'top4'
+
   const [saved, setSaved] = useState(false);
 
-  // Estado Embajador (Vouchers descubiertos)
+  // Mis cupones (promotion_claims) + Cortesías Embajador
+  const [promotionClaims, setPromotionClaims] = useState([]);
   const [vouchers, setVouchers] = useState([]);
   const [copiedCode, setCopiedCode] = useState(null);
 
@@ -84,17 +119,27 @@ export default function PerfilPage() {
 
   async function loadUserAndProfile() {
     setLoading(true);
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
 
-    const top4 = JSON.parse(localStorage.getItem('fitco_top4') || '[]');
-    setTop4Count(top4.length);
+    const [sessionRes, realStudiosCountRes] = await Promise.all([
+      supabase.auth.getSession(),
+      supabase
+        .from('studios')
+        .select('id', { count: 'exact', head: true })
+        .or('is_demo.is.null,is_demo.eq.false'),
+    ]);
+
+    if (typeof realStudiosCountRes.count === 'number') {
+      setTotalRealStudios(realStudiosCountRes.count);
+    }
+
+    const session = sessionRes?.data?.session;
+    const localTop4 = JSON.parse(localStorage.getItem('fitco_top4') || '[]');
+    setTop4Count(localTop4.length);
 
     if (session?.user) {
       setUser(session.user);
 
-      const [profileRes, entriesRes, ownedRes] = await Promise.all([
+      const [profileRes, entriesRes, ownedRes, claimsRes] = await Promise.all([
         supabase
           .from('profiles')
           .select('*')
@@ -102,39 +147,127 @@ export default function PerfilPage() {
           .single(),
         supabase
           .from('passport_entries')
-          .select('studio_id')
+          .select(
+            'id, studio_id, is_demo, studios ( id, name, zone, is_demo )'
+          )
           .eq('user_id', session.user.id),
         supabase
           .from('studios')
-          .select('id', { count: 'exact', head: true })
+          .select('id, plan_tier, plan_status, featured_until')
           .eq('owner_id', session.user.id),
+        supabase
+          .from('promotion_claims')
+          .select(
+            `
+            id,
+            status,
+            claimed_at,
+            redeemed_at,
+            studio_promotions (
+              id,
+              title,
+              type,
+              coupon_code,
+              discount_label,
+              valid_until,
+              terms
+            ),
+            studios (
+              id,
+              name,
+              slug,
+              zone
+            )
+          `
+          )
+          .eq('user_id', session.user.id)
+          .order('claimed_at', { ascending: false }),
       ]);
 
       const currentRole = profileRes.data?.role || 'user';
+      let mergedTop4Ids = localTop4;
 
       if (profileRes.data) {
         setName(profileRes.data.name || '');
         setMembership(profileRes.data.membership || 'Wellhub');
+        setMembershipTier(profileRes.data.membership_tier || '');
         setHomeZone(profileRes.data.home_zone || 'Polanco');
         setRole(currentRole);
         if (Array.isArray(profileRes.data.top4)) {
-          const mergedTop4 = Array.from(
-            new Set([...profileRes.data.top4, ...top4])
+          mergedTop4Ids = Array.from(
+            new Set([...profileRes.data.top4, ...localTop4])
           ).slice(0, 4);
-          setTop4Count(mergedTop4.length);
+          setTop4Count(mergedTop4Ids.length);
         }
       }
 
-      if (entriesRes.data) {
-        const uniqueStudios = new Set(
-          entriesRes.data.map((e) => e.studio_id).filter(Boolean)
-        );
-        setPassportCount(uniqueStudios.size);
+      // Cargar detalles de los estudios del Top 4 para tarjeta 9:16
+      if (mergedTop4Ids.length > 0) {
+        const { data: top4Data } = await supabase
+          .from('studios')
+          .select('id, name, zone, disciplines')
+          .in('id', mergedTop4Ids);
+
+        if (top4Data) {
+          const ordered = mergedTop4Ids
+            .map((id) => top4Data.find((s) => s.id === id))
+            .filter(Boolean);
+          setTop4Studios(ordered);
+        }
       } else {
-        setPassportCount(0);
+        setTop4Studios([]);
       }
 
-      setOwnedStudiosCount(ownedRes.count || 0);
+      // Conteos reales de Passport (respetando is_demo = false para usuarios reales)
+      if (entriesRes.data) {
+        const validEntries =
+          currentRole === 'demo_user'
+            ? entriesRes.data
+            : entriesRes.data.filter(
+                (e) => !e.is_demo && e.studios && !e.studios.is_demo
+              );
+
+        setTotalVisitsCount(validEntries.length);
+
+        const studioCounts = validEntries.reduce((acc, entry) => {
+          const st = entry.studios;
+          const sid = entry.studio_id;
+          if (!sid) return acc;
+          if (!acc[sid]) {
+            acc[sid] = {
+              id: sid,
+              name: st?.name || 'Estudio Orza',
+              zone: st?.zone || 'CDMX',
+              count: 0,
+            };
+          }
+          acc[sid].count += 1;
+          return acc;
+        }, {});
+
+        const sortedVisited = Object.values(studioCounts).sort(
+          (a, b) => b.count - a.count
+        );
+        setPassportCount(sortedVisited.length);
+        setTopPassportStudios(sortedVisited.slice(0, 4));
+      } else {
+        setPassportCount(0);
+        setTotalVisitsCount(0);
+        setTopPassportStudios([]);
+      }
+
+      const ownedList = ownedRes.data || [];
+      setOwnedStudiosCount(ownedList.length);
+      const effectiveOwnedPlans = ownedList.map((s) => getEffectivePlanTier(s));
+      if (effectiveOwnedPlans.includes('featured')) {
+        setOwnedTopPlan('featured');
+      } else if (effectiveOwnedPlans.includes('partner')) {
+        setOwnedTopPlan('partner');
+      } else {
+        setOwnedTopPlan('free');
+      }
+
+      setPromotionClaims(claimsRes.data || []);
 
       // Cortesías descubiertas si es Embajador o Admin 1
       if (currentRole === 'ambassador' || currentRole === 'admin_1') {
@@ -145,6 +278,8 @@ export default function PerfilPage() {
           .order('expires_at', { ascending: true });
 
         if (vouchersData) setVouchers(vouchersData);
+      } else {
+        setVouchers([]);
       }
 
       // Lista rápida de estudios para simulación si es Demo User
@@ -163,7 +298,12 @@ export default function PerfilPage() {
     } else {
       setUser(null);
       setPassportCount(0);
+      setTotalVisitsCount(0);
+      setTopPassportStudios([]);
+      setTop4Studios([]);
       setOwnedStudiosCount(0);
+      setOwnedTopPlan('free');
+      setPromotionClaims([]);
       setVouchers([]);
     }
     setLoading(false);
@@ -273,15 +413,28 @@ export default function PerfilPage() {
     }
   }
 
+  function handleSelectMembership(nextMembership) {
+    setMembership(nextMembership);
+    const allowedTiers = USER_SELECTABLE_TIERS_BY_APP[nextMembership] || [];
+    if (!allowedTiers.includes(membershipTier)) {
+      setMembershipTier('');
+    }
+  }
+
   async function handleSaveProfile(e) {
     e.preventDefault();
     if (!user) return;
+
+    const availableTiers = USER_SELECTABLE_TIERS_BY_APP[membership] || [];
+    const normalizedTier =
+      availableTiers.length > 0 && membershipTier ? membershipTier : null;
 
     const { error } = await supabase
       .from('profiles')
       .update({
         name: name.trim() || 'Miembro Orza',
         membership,
+        membership_tier: normalizedTier,
         home_zone: homeZone,
       })
       .eq('id', user.id);
@@ -289,6 +442,8 @@ export default function PerfilPage() {
     if (!error) {
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
+    } else {
+      alert('No se pudieron guardar tus preferencias: ' + error.message);
     }
   }
 
@@ -297,14 +452,65 @@ export default function PerfilPage() {
     setUser(null);
     setRole('user');
     setOwnedStudiosCount(0);
+    setOwnedTopPlan('free');
     setPassportCount(0);
+    setTotalVisitsCount(0);
+    setTopPassportStudios([]);
+    setTop4Studios([]);
+    setPromotionClaims([]);
     setVouchers([]);
   }
 
   function handleCopyCode(code) {
+    if (!code) return;
     navigator.clipboard.writeText(code);
     setCopiedCode(code);
     setTimeout(() => setCopiedCode(null), 2000);
+  }
+
+  async function handleExportStory(type) {
+    if (exportingStory) return;
+    if (type === 'top4' && top4Studios.length === 0) {
+      alert('Agrega al menos 1 estudio en tu Top 4 para generar tu tarjeta.');
+      return;
+    }
+
+    setExportingStory(type);
+    try {
+      if (type === 'passport') {
+        const blob = await generatePassportStoryBlob({
+          userName: name.trim() || 'Miembro Orza',
+          uniqueCount: passportCount,
+          totalRealStudios: Math.max(1, totalRealStudios),
+          totalVisits: totalVisitsCount,
+          homeZone,
+          topStudios: topPassportStudios,
+        });
+        await shareOrDownloadStoryBlob(
+          blob,
+          'mi-pasaporte-orza.png',
+          'Mi Pasaporte Orza · CDMX',
+          'Mi progreso en Orza — The Fitness Guide CDMX'
+        );
+      } else {
+        const blob = await generateTop4StoryBlob({
+          userName: name.trim() || '',
+          studios: top4Studios,
+        });
+        await shareOrDownloadStoryBlob(
+          blob,
+          'mi-top4-orza.png',
+          'Mi Top 4 en Orza',
+          'Mi Top 4 de estudios en CDMX · Orza — The Fitness Guide'
+        );
+      }
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        console.error('Error al generar tarjeta 9:16:', err);
+      }
+    } finally {
+      setExportingStory(null);
+    }
   }
 
   async function handleSimulateDemoCheckin() {
@@ -339,6 +545,7 @@ export default function PerfilPage() {
     : 'OZ';
 
   const hasAdminAccess = ['admin_1', 'admin_2', 'auditor', 'admin'].includes(role);
+  const selectableTiers = USER_SELECTABLE_TIERS_BY_APP[membership] || [];
 
   return (
     <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-24">
@@ -540,7 +747,7 @@ export default function PerfilPage() {
                   <p className="text-[11px] text-white/85">
                     {role === 'auditor'
                       ? 'Auditoría Reales vs. Fake y bitácora'
-                      : 'Estadísticas, estudios, firmas y moderación'}
+                      : 'Estadísticas, estudios, planes, firmas y moderación'}
                   </p>
                 </div>
               </div>
@@ -558,15 +765,22 @@ export default function PerfilPage() {
                   <Building2 className="w-5 h-5" />
                 </div>
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-wider">
-                    {role === 'demo_studio'
-                      ? 'Portal Estudio (Modo Demo)'
-                      : 'Administrar mi Estudio'}
-                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-xs font-bold uppercase tracking-wider">
+                      {role === 'demo_studio'
+                        ? 'Portal Estudio (Modo Demo)'
+                        : 'Administrar mi Estudio'}
+                    </p>
+                    {ownedStudiosCount > 0 && ownedTopPlan !== 'free' && (
+                      <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-coral/15 text-coral">
+                        {ownedTopPlan}
+                      </span>
+                    )}
+                  </div>
                   <p className="text-[11px] text-navy/60">
                     {role === 'demo_studio'
                       ? 'Simular promociones y estadísticas para ventas'
-                      : 'Configurar promociones mensuales y métricas'}
+                      : 'Drop-in, coaches, promociones y métricas reales'}
                   </p>
                 </div>
               </div>
@@ -608,6 +822,221 @@ export default function PerfilPage() {
             </div>
           )}
 
+          {/* Member Card + Estadísticas dinámicas + Exportar 9:16 Stories */}
+          <div className="bg-navy text-cream rounded-2xl p-5 mb-5 shadow-sm">
+            <div className="flex items-center gap-3.5 mb-5">
+              <div className="w-12 h-12 rounded-full bg-cream/15 border border-cream/20 flex items-center justify-center text-sm font-semibold tracking-wider shrink-0">
+                {initials}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2
+                    className="text-xl font-semibold leading-tight truncate"
+                    style={{ fontFamily: 'var(--font-serif), serif' }}
+                  >
+                    {name.trim() || 'Miembro Orza'}
+                  </h2>
+                  {role === 'ambassador' && (
+                    <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-coral text-white">
+                      Embajador
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-cream/65 mt-0.5 truncate">
+                  {user.email}
+                </p>
+                {membership && membership !== 'Directo / Varias' && (
+                  <p className="text-[10px] text-sky mt-1 font-medium">
+                    {membership}
+                    {membershipTier ? ` · ${membershipTier}` : ''}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-4 border-t border-cream/10">
+              <Link
+                href="/passport"
+                className="bg-cream/10 rounded-xl p-3 hover:bg-cream/15 transition"
+              >
+                <p className="text-[10px] uppercase tracking-[0.15em] text-cream/60">
+                  Passport
+                </p>
+                <p className="text-xl font-bold mt-0.5">
+                  {passportCount}{' '}
+                  <span className="text-xs font-normal text-cream/55">
+                    / {totalRealStudios > 0 ? totalRealStudios : '—'}
+                  </span>
+                </p>
+              </Link>
+
+              <Link
+                href="/top4"
+                className="bg-cream/10 rounded-xl p-3 hover:bg-cream/15 transition"
+              >
+                <p className="text-[10px] uppercase tracking-[0.15em] text-cream/60">
+                  Top 4
+                </p>
+                <p className="text-xl font-bold mt-0.5">
+                  {top4Count}{' '}
+                  <span className="text-xs font-normal text-cream/55">/ 4</span>
+                </p>
+              </Link>
+            </div>
+
+            {/* Tarjeta Viral Stories 9:16 (1080x1920 PNG) */}
+            <div className="mt-3.5 pt-3.5 border-t border-cream/10 space-y-2">
+              <p className="text-[10px] uppercase tracking-[0.16em] text-cream/60 font-semibold">
+                Compartir en Stories (9:16 PNG)
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleExportStory('passport')}
+                  disabled={Boolean(exportingStory)}
+                  className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-cream text-navy text-[11px] font-semibold hover:opacity-95 transition disabled:opacity-60"
+                >
+                  {exportingStory === 'passport' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Share2 className="w-3.5 h-3.5 text-coral" />
+                  )}
+                  Pasaporte 9:16
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleExportStory('top4')}
+                  disabled={Boolean(exportingStory) || top4Studios.length === 0}
+                  className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-coral text-white text-[11px] font-semibold hover:opacity-95 transition disabled:opacity-50"
+                >
+                  {exportingStory === 'top4' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Share2 className="w-3.5 h-3.5" />
+                  )}
+                  Top 4 9:16
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Sección Mis Cupones (promotion_claims) */}
+          <section className="mb-5 bg-white rounded-2xl p-4 border border-navy/10 shadow-sm space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-navy">
+                <Tag className="w-4 h-4 text-coral shrink-0" />
+                <h3
+                  className="text-xl font-semibold leading-none"
+                  style={{ fontFamily: 'var(--font-serif), serif' }}
+                >
+                  Mis cupones
+                </h3>
+              </div>
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-cream text-navy/70">
+                {promotionClaims.length}{' '}
+                {promotionClaims.length === 1 ? 'cupón' : 'cupones'}
+              </span>
+            </div>
+
+            {promotionClaims.length === 0 ? (
+              <div className="p-3.5 rounded-xl bg-cream/60 text-center space-y-2">
+                <p className="text-xs text-navy/65">
+                  Aún no has reclamado cupones ni promociones de estudios.
+                </p>
+                <Link
+                  href="/"
+                  className="inline-block text-[11px] font-semibold text-coral underline"
+                >
+                  Explorar estudios con promociones →
+                </Link>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {promotionClaims.map((claim) => {
+                  const promo = claim.studio_promotions;
+                  const st = claim.studios;
+                  const statusMeta =
+                    CLAIM_STATUS_LABELS[claim.status] ||
+                    CLAIM_STATUS_LABELS.claimed;
+
+                  return (
+                    <div
+                      key={claim.id}
+                      className={`p-3 rounded-xl border space-y-2 ${
+                        claim.status === 'redeemed' || claim.status === 'expired'
+                          ? 'bg-cream/40 border-navy/5 opacity-75'
+                          : 'bg-cream/80 border-navy/10'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {promo?.discount_label && (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-coral text-white">
+                                {promo.discount_label}
+                              </span>
+                            )}
+                            <span
+                              className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${statusMeta.style}`}
+                            >
+                              {statusMeta.label}
+                            </span>
+                          </div>
+                          <p className="text-xs font-bold text-navy mt-1 leading-snug">
+                            {promo?.title || 'Promoción de estudio'}
+                          </p>
+                          {st && (
+                            <Link
+                              href={`/studio/${st.slug}`}
+                              className="text-[11px] text-navy/60 hover:text-coral transition inline-block mt-0.5"
+                            >
+                              {st.name} · {st.zone} →
+                            </Link>
+                          )}
+                        </div>
+                      </div>
+
+                      {promo?.coupon_code && (
+                        <div className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-lg border border-navy/10">
+                          <span className="text-xs font-mono font-bold text-navy tracking-wider">
+                            {promo.coupon_code}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyCode(promo.coupon_code)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-navy text-cream text-[11px] font-semibold hover:bg-coral transition shrink-0"
+                          >
+                            {copiedCode === promo.coupon_code ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" /> Copiado
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" /> Copiar
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      )}
+
+                      {promo?.valid_until && (
+                        <p className="text-[10px] text-navy/50">
+                          Válido hasta{' '}
+                          {new Date(promo.valid_until).toLocaleDateString(
+                            'es-MX',
+                            { day: 'numeric', month: 'short', year: 'numeric' }
+                          )}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Cortesías Embajador */}
           {(role === 'ambassador' || vouchers.length > 0) && (
             <div className="mb-5 bg-white rounded-2xl p-4 border border-coral/25 shadow-sm space-y-3">
               <div className="flex items-center justify-between">
@@ -678,60 +1107,7 @@ export default function PerfilPage() {
             </div>
           )}
 
-          <div className="bg-navy text-cream rounded-2xl p-5 mb-5 shadow-sm">
-            <div className="flex items-center gap-3.5 mb-5">
-              <div className="w-12 h-12 rounded-full bg-cream/15 border border-cream/20 flex items-center justify-center text-sm font-semibold tracking-wider">
-                {initials}
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h2
-                    className="text-xl font-semibold leading-tight truncate"
-                    style={{ fontFamily: 'var(--font-serif), serif' }}
-                  >
-                    {name.trim() || 'Miembro Orza'}
-                  </h2>
-                  {role === 'ambassador' && (
-                    <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-coral text-white">
-                      Embajador
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11px] text-cream/65 mt-0.5 truncate">
-                  {user.email}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 pt-4 border-t border-cream/10">
-              <Link
-                href="/passport"
-                className="bg-cream/10 rounded-xl p-3 hover:bg-cream/15 transition"
-              >
-                <p className="text-[10px] uppercase tracking-[0.15em] text-cream/60">
-                  Passport
-                </p>
-                <p className="text-xl font-bold mt-0.5">
-                  {passportCount}{' '}
-                  <span className="text-xs font-normal text-cream/55">/ 208</span>
-                </p>
-              </Link>
-
-              <Link
-                href="/top4"
-                className="bg-cream/10 rounded-xl p-3 hover:bg-cream/15 transition"
-              >
-                <p className="text-[10px] uppercase tracking-[0.15em] text-cream/60">
-                  Top 4
-                </p>
-                <p className="text-xl font-bold mt-0.5">
-                  {top4Count}{' '}
-                  <span className="text-xs font-normal text-cream/55">/ 4</span>
-                </p>
-              </Link>
-            </div>
-          </div>
-
+          {/* Preferencias (incluye membership + membership_tier) */}
           <form
             onSubmit={handleSaveProfile}
             className="bg-white rounded-2xl p-4 border border-navy/5 shadow-sm space-y-4 mb-5"
@@ -764,7 +1140,7 @@ export default function PerfilPage() {
                   <button
                     type="button"
                     key={m}
-                    onClick={() => setMembership(m)}
+                    onClick={() => handleSelectMembership(m)}
                     className={`py-2 px-3 rounded-xl text-xs font-medium transition border ${
                       membership === m
                         ? 'bg-navy text-cream border-navy'
@@ -776,6 +1152,37 @@ export default function PerfilPage() {
                 ))}
               </div>
             </div>
+
+            {/* Selector de nivel específico (profiles.membership_tier) */}
+            {selectableTiers.length > 0 && (
+              <div>
+                <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-navy/55 mb-1.5">
+                  <Layers className="w-3.5 h-3.5" /> Tu nivel de {membership}
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectableTiers.map((tier) => {
+                    const active = membershipTier === tier;
+                    return (
+                      <button
+                        type="button"
+                        key={tier}
+                        onClick={() => setMembershipTier(active ? '' : tier)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition border ${
+                          active
+                            ? 'bg-coral text-white border-coral'
+                            : 'bg-cream/60 text-navy border-navy/10 hover:border-navy/30'
+                        }`}
+                      >
+                        {tier}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[10px] text-navy/50 mt-1.5">
+                  Usaremos tu nivel para activar el botón rápido &ldquo;Mi plan&rdquo; en Explorar y confirmar acceso en cada estudio.
+                </p>
+              </div>
+            )}
 
             <div>
               <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-navy/55 mb-1.5">
@@ -816,19 +1223,19 @@ export default function PerfilPage() {
         <div className="max-w-md mx-auto flex justify-around py-3 text-[11px] font-medium text-navy/50">
           <Link href="/" className="flex flex-col items-center gap-1">
             <Compass className="w-5 h-5" />
-            Explorar
+            {navCopy.explore}
           </Link>
           <Link href="/passport" className="flex flex-col items-center gap-1">
             <BookOpen className="w-5 h-5" />
-            Passport
+            {navCopy.passport}
           </Link>
           <Link href="/top4" className="flex flex-col items-center gap-1">
             <Trophy className="w-5 h-5" />
-            Top 4
+            {navCopy.top4}
           </Link>
           <Link href="/perfil" className="flex flex-col items-center gap-1 text-navy">
             <User className="w-5 h-5" />
-            Perfil
+            {navCopy.profile}
           </Link>
         </div>
       </nav>

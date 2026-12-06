@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
+import { useOrzaLang, UI_COPY } from '../../lib/i18n';
 import {
   Compass,
   BookOpen,
@@ -29,6 +30,8 @@ function formatVisitDate(dateStr) {
 }
 
 export default function PassportPage() {
+  const { lang } = useOrzaLang();
+  const navCopy = UI_COPY[lang]?.nav || UI_COPY.es.nav;
   const [groupedStudios, setGroupedStudios] = useState([]);
   const [totalVisits, setTotalVisits] = useState(0);
   const [totalRealStudios, setTotalRealStudios] = useState(208);
@@ -362,19 +365,19 @@ export default function PassportPage() {
         <div className="max-w-md mx-auto flex justify-around py-3 text-[11px] font-medium text-navy/50">
           <Link href="/" className="flex flex-col items-center gap-1">
             <Compass className="w-5 h-5" />
-            Explorar
+            {navCopy.explore}
           </Link>
           <Link href="/passport" className="flex flex-col items-center gap-1 text-navy">
             <BookOpen className="w-5 h-5" />
-            Passport
+            {navCopy.passport}
           </Link>
           <Link href="/top4" className="flex flex-col items-center gap-1">
             <Trophy className="w-5 h-5" />
-            Top 4
+            {navCopy.top4}
           </Link>
           <Link href="/perfil" className="flex flex-col items-center gap-1">
             <User className="w-5 h-5" />
-            Perfil
+            {navCopy.profile}
           </Link>
         </div>
       </nav>

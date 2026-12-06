@@ -5,6 +5,15 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '../../../lib/supabase';
 import {
+  PLAN_TIERS,
+  getEffectivePlanTier,
+  formatDropinPrice,
+  normalizeExternalUrl,
+  normalizeInstagramHandle,
+  normalizeVibesList,
+  checkUserMembershipMatch,
+} from '../../../lib/monetization';
+import {
   ArrowLeft,
   MapPin,
   Star,
@@ -26,7 +35,30 @@ import {
   Lock,
   X,
   Gift,
+  Award,
+  BadgeCheck,
+  Ticket,
+  Copy,
+  Check,
+  Tag,
+  Instagram,
+  AlertCircle,
 } from 'lucide-react';
+
+const REVIEW_VIBE_TAGS = [
+  'Buena música',
+  'Alta exigencia',
+  'Técnica top',
+  'Buen ambiente',
+  'Retador',
+  'Ideal principiantes',
+];
+
+const PROMO_TYPE_LABELS = {
+  coupon: 'Cupón',
+  first_class: 'Primera clase',
+  promo: 'Promoción',
+};
 
 function getDistanceInMeters(lat1, lon1, lat2, lon2) {
   const R = 6371e3;
@@ -131,16 +163,51 @@ function StudioLogo({ studio }) {
   );
 }
 
+function CoachAvatar({ coach }) {
+  const [imgError, setImgError] = useState(false);
+  const initials = (coach.name || 'CO')
+    .trim()
+    .split(/\s+/)
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+  if (!coach.avatar_url || imgError) {
+    return (
+      <div className="w-10 h-10 rounded-full bg-navy text-cream flex items-center justify-center text-xs font-bold shrink-0">
+        {initials}
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={coach.avatar_url}
+      alt={coach.name}
+      onError={() => setImgError(true)}
+      className="w-10 h-10 rounded-full object-cover border border-navy/10 shrink-0"
+    />
+  );
+}
+
 export default function StudioDetail() {
   const { slug } = useParams();
   const [studio, setStudio] = useState(null);
   const [reviews, setReviews] = useState([]);
+  const [coaches, setCoaches] = useState([]);
+  const [promotions, setPromotions] = useState([]);
+  const [userClaims, setUserClaims] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  // Usuario y preferencias de membresía
   const [userId, setUserId] = useState(null);
   const [userRole, setUserRole] = useState('user');
+  const [userMembership, setUserMembership] = useState(null);
+  const [userMembershipTier, setUserMembershipTier] = useState(null);
 
   // Modal de registro / login para acciones de comunidad
-  const [authPrompt, setAuthPrompt] = useState(null); // null | 'passport' | 'review'
+  const [authPrompt, setAuthPrompt] = useState(null); // null | 'passport' | 'review' | 'promo'
 
   // Estado de Passport (bitácora por fecha) y Top 4
   const [visitCount, setVisitCount] = useState(0);
@@ -153,37 +220,61 @@ export default function StudioDetail() {
   const [redeemedThresholds, setRedeemedThresholds] = useState([]);
   const [redeemingThreshold, setRedeemingThreshold] = useState(null);
 
+  // Reclamo de promociones / cupones
+  const [claimingPromoId, setClaimingPromoId] = useState(null);
+  const [copiedCode, setCopiedCode] = useState(null);
+
+  // Filtro de reseñas por coach
+  const [selectedCoachFilter, setSelectedCoachFilter] = useState('all');
+
   // Estado del formulario de reseña
   const [showForm, setShowForm] = useState(false);
-  const [rating, setRating] = useState(5);
+  const [studioRating, setStudioRating] = useState(5);
+  const [coachRating, setCoachRating] = useState(5);
+  const [selectedCoachId, setSelectedCoachId] = useState(''); // '' | coach.id | '__other__'
   const [authorName, setAuthorName] = useState('');
   const [coachName, setCoachName] = useState('');
+  const [selectedVibeTags, setSelectedVibeTags] = useState([]);
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  async function refreshStudioPassport(uid, studioId) {
+  async function refreshUserStudioState(uid, studioId) {
     if (!uid || !studioId) {
       setVisitCount(0);
       setMonthVisits(0);
       setVisitedToday(false);
       setRedeemedThresholds([]);
+      setUserClaims([]);
       return;
     }
-
-    const { data: entries } = await supabase
-      .from('passport_entries')
-      .select('id, visited_date')
-      .eq('user_id', uid)
-      .eq('studio_id', studioId);
 
     const todayCdmx = getCdmxTodayString();
     const currentMonth = getCdmxCurrentMonth();
 
-    if (entries) {
-      setVisitCount(entries.length);
-      setVisitedToday(entries.some((e) => e.visited_date === todayCdmx));
+    const [entriesRes, redemptionsRes, claimsRes] = await Promise.all([
+      supabase
+        .from('passport_entries')
+        .select('id, visited_date')
+        .eq('user_id', uid)
+        .eq('studio_id', studioId),
+      supabase
+        .from('reward_redemptions')
+        .select('checkin_threshold')
+        .eq('user_id', uid)
+        .eq('studio_id', studioId)
+        .eq('reward_month', currentMonth),
+      supabase
+        .from('promotion_claims')
+        .select('id, promotion_id, status, claimed_at, redeemed_at')
+        .eq('user_id', uid)
+        .eq('studio_id', studioId),
+    ]);
+
+    if (entriesRes.data) {
+      setVisitCount(entriesRes.data.length);
+      setVisitedToday(entriesRes.data.some((e) => e.visited_date === todayCdmx));
       setMonthVisits(
-        entries.filter(
+        entriesRes.data.filter(
           (e) =>
             typeof e.visited_date === 'string' &&
             e.visited_date.startsWith(currentMonth)
@@ -191,15 +282,14 @@ export default function StudioDetail() {
       );
     }
 
-    const { data: redemptions } = await supabase
-      .from('reward_redemptions')
-      .select('checkin_threshold')
-      .eq('user_id', uid)
-      .eq('studio_id', studioId)
-      .eq('reward_month', currentMonth);
+    if (redemptionsRes.data) {
+      setRedeemedThresholds(
+        redemptionsRes.data.map((r) => Number(r.checkin_threshold))
+      );
+    }
 
-    if (redemptions) {
-      setRedeemedThresholds(redemptions.map((r) => Number(r.checkin_threshold)));
+    if (claimsRes.data) {
+      setUserClaims(claimsRes.data);
     }
   }
 
@@ -215,20 +305,44 @@ export default function StudioDetail() {
 
       let savedTop4 = JSON.parse(localStorage.getItem('fitco_top4') || '[]');
 
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
+      const [sessionRes, reviewsRes, coachesRes, promosRes] = await Promise.all([
+        supabase.auth.getSession(),
+        supabase
+          .from('reviews')
+          .select('*')
+          .eq('studio_id', studioData.id)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('coaches')
+          .select(
+            'id, name, instagram_handle, vibes, primary_studio_id, avatar_url, avg_rating, is_active, disciplines'
+          )
+          .eq('primary_studio_id', studioData.id)
+          .eq('is_active', true)
+          .order('avg_rating', { ascending: false, nullsFirst: false })
+          .order('name', { ascending: true }),
+        supabase
+          .from('studio_promotions')
+          .select('*')
+          .eq('studio_id', studioData.id)
+          .eq('is_active', true)
+          .order('created_at', { ascending: false }),
+      ]);
+
+      const session = sessionRes?.data?.session;
 
       if (session?.user) {
         setUserId(session.user.id);
         const { data: profile } = await supabase
           .from('profiles')
-          .select('top4, name, role')
+          .select('top4, name, role, membership, membership_tier')
           .eq('id', session.user.id)
           .single();
 
         if (profile) {
           setUserRole(profile.role || 'user');
+          setUserMembership(profile.membership || null);
+          setUserMembershipTier(profile.membership_tier || null);
           if (profile.name && !authorName) {
             setAuthorName(profile.name);
           }
@@ -240,25 +354,33 @@ export default function StudioDetail() {
           }
         }
 
-        await refreshStudioPassport(session.user.id, studioData.id);
+        await refreshUserStudioState(session.user.id, studioData.id);
       } else {
         setUserId(null);
         setUserRole('user');
+        setUserMembership(null);
+        setUserMembershipTier(null);
         setVisitCount(0);
         setMonthVisits(0);
         setVisitedToday(false);
         setRedeemedThresholds([]);
+        setUserClaims([]);
       }
 
       setInTop4(savedTop4.includes(studioData.id));
 
-      const { data: reviewsData } = await supabase
-        .from('reviews')
-        .select('*')
-        .eq('studio_id', studioData.id)
-        .order('created_at', { ascending: false });
+      if (reviewsRes.data) setReviews(reviewsRes.data);
+      if (coachesRes.data) setCoaches(coachesRes.data);
 
-      if (reviewsData) setReviews(reviewsData);
+      if (promosRes.data) {
+        const now = new Date();
+        const validPromos = promosRes.data.filter((p) => {
+          const startsOk = !p.valid_from || new Date(p.valid_from) <= now;
+          const endsOk = !p.valid_until || new Date(p.valid_until) >= now;
+          return startsOk && endsOk;
+        });
+        setPromotions(validPromos);
+      }
     }
     setLoading(false);
   }
@@ -292,7 +414,7 @@ export default function StudioDetail() {
       return;
     }
 
-    await refreshStudioPassport(userId, studio.id);
+    await refreshUserStudioState(userId, studio.id);
     alert('Check in Realizado con Éxito');
   }
 
@@ -389,6 +511,51 @@ export default function StudioDetail() {
     alert(`¡Recompensa canjeada: ${tier.reward}! Muéstrala en recepción o barra.`);
   }
 
+  async function handleClaimPromotion(promo) {
+    if (!studio || !promo) return;
+
+    if (!userId) {
+      setAuthPrompt('promo');
+      return;
+    }
+
+    setClaimingPromoId(promo.id);
+    const { data: created, error } = await supabase
+      .from('promotion_claims')
+      .insert({
+        promotion_id: promo.id,
+        studio_id: studio.id,
+        user_id: userId,
+        status: 'claimed',
+      })
+      .select('id, promotion_id, status, claimed_at, redeemed_at')
+      .single();
+
+    setClaimingPromoId(null);
+
+    if (error) {
+      if (error.code === '23505') {
+        await refreshUserStudioState(userId, studio.id);
+      } else {
+        alert('No se pudo reclamar la promoción: ' + error.message);
+      }
+      return;
+    }
+
+    if (created) {
+      setUserClaims((prev) => [created, ...prev]);
+    } else {
+      await refreshUserStudioState(userId, studio.id);
+    }
+  }
+
+  function handleCopyPromoCode(code) {
+    if (!code) return;
+    navigator.clipboard.writeText(code);
+    setCopiedCode(code);
+    setTimeout(() => setCopiedCode(null), 2000);
+  }
+
   async function toggleTop4() {
     if (!studio) return;
     const saved = JSON.parse(localStorage.getItem('fitco_top4') || '[]');
@@ -426,6 +593,12 @@ export default function StudioDetail() {
     setShowForm(!showForm);
   }
 
+  function toggleVibeTag(tag) {
+    setSelectedVibeTags((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+    );
+  }
+
   async function handleSubmitReview(e) {
     e.preventDefault();
     if (!comment.trim() || !studio) return;
@@ -435,13 +608,26 @@ export default function StudioDetail() {
       return;
     }
 
+    const chosenCoach =
+      selectedCoachId && selectedCoachId !== '__other__'
+        ? coaches.find((c) => c.id === selectedCoachId) || null
+        : null;
+
+    const resolvedCoachName = chosenCoach
+      ? chosenCoach.name
+      : selectedCoachId === '__other__'
+      ? coachName.trim()
+      : '';
+
+    const hasCoach = Boolean(chosenCoach || resolvedCoachName);
+
     const BAD_WORDS = [
       'puto', 'puta', 'pendejo', 'pendeja', 'verga', 'chingar', 'chingada',
       'cabron', 'cabrón', 'culero', 'culera', 'mierda', 'estupido', 'estúpido',
       'idiota', 'imbecil', 'imbécil', 'mamada', 'jodido', 'jodida', 'ojete',
       'zorra', 'perra', 'maricon', 'maricón', 'pinche',
     ];
-    const fullText = `${authorName} ${coachName} ${comment}`.toLowerCase();
+    const fullText = `${authorName} ${resolvedCoachName} ${comment}`.toLowerCase();
     const hasBadWord = BAD_WORDS.some((word) =>
       new RegExp(`\\b${word}\\b`, 'i').test(fullText)
     );
@@ -454,18 +640,25 @@ export default function StudioDetail() {
     const { error } = await supabase.from('reviews').insert({
       studio_id: studio.id,
       user_id: userId,
-      rating,
+      rating: studioRating,
+      studio_rating: studioRating,
+      coach_id: chosenCoach ? chosenCoach.id : null,
+      coach_name: resolvedCoachName || null,
+      coach_rating: hasCoach ? coachRating : null,
+      vibe_tags: selectedVibeTags.length > 0 ? selectedVibeTags : null,
       author_name: authorName.trim() || 'Miembro Orza',
-      coach_name: coachName.trim() || null,
       comment: comment.trim(),
     });
 
     setSubmitting(false);
 
     if (!error) {
+      setSelectedCoachId('');
       setCoachName('');
       setComment('');
-      setRating(5);
+      setStudioRating(5);
+      setCoachRating(5);
+      setSelectedVibeTags([]);
       setShowForm(false);
       loadData();
     } else {
@@ -495,6 +688,23 @@ export default function StudioDetail() {
     );
   }
 
+  const effectivePlan = getEffectivePlanTier(studio);
+  const planMeta = PLAN_TIERS[effectivePlan] || PLAN_TIERS.free;
+
+  const dropinPriceLabel = formatDropinPrice(
+    studio.dropin_price,
+    studio.dropin_currency || 'MXN'
+  );
+  const dropinUrl = normalizeExternalUrl(studio.dropin_url);
+  const websiteUrl = normalizeExternalUrl(studio.website_url);
+  const showDropinBlock = Boolean(dropinPriceLabel || dropinUrl || studio.dropin_notes);
+
+  const membershipMatch = checkUserMembershipMatch(
+    studio,
+    userMembership,
+    userMembershipTier
+  );
+
   const hasWellhub = studio.wellhub_tier && studio.wellhub_tier !== 'No';
   const hasTotalPass = studio.totalpass_tier && studio.totalpass_tier !== 'No';
   const hasFitpass = Boolean(studio.fitpass_accepted);
@@ -515,6 +725,52 @@ export default function StudioDetail() {
     Math.round((monthVisits / progressMax) * 100)
   );
 
+  // Mapa rápido de reclamos por promotion_id
+  const claimsByPromoId = userClaims.reduce((acc, claim) => {
+    acc[claim.promotion_id] = claim;
+    return acc;
+  }, {});
+
+  // Mapa de coaches por id para resolver nombres y estadísticas
+  const coachesById = coaches.reduce((acc, c) => {
+    acc[c.id] = c;
+    return acc;
+  }, {});
+
+  // Nombres de coaches que aparecen en reseñas históricas sin coach_id
+  const legacyCoachNames = Array.from(
+    new Set(
+      reviews
+        .filter((r) => !r.coach_id && r.coach_name)
+        .map((r) => r.coach_name.trim())
+        .filter(
+          (name) =>
+            name &&
+            !coaches.some(
+              (c) => c.name.trim().toLowerCase() === name.toLowerCase()
+            )
+        )
+    )
+  );
+
+  const filteredReviews = reviews.filter((rev) => {
+    if (selectedCoachFilter === 'all') return true;
+    if (selectedCoachFilter.startsWith('legacy:')) {
+      const targetName = selectedCoachFilter.replace('legacy:', '').toLowerCase();
+      return (rev.coach_name || '').trim().toLowerCase() === targetName;
+    }
+    const targetCoach = coachesById[selectedCoachFilter];
+    if (rev.coach_id === selectedCoachFilter) return true;
+    if (
+      targetCoach &&
+      rev.coach_name &&
+      rev.coach_name.trim().toLowerCase() === targetCoach.name.trim().toLowerCase()
+    ) {
+      return true;
+    }
+    return false;
+  });
+
   const claimMailto = `mailto:hola@orzaguide.com?subject=${encodeURIComponent(
     `Reclamar perfil: ${studio.name}`
   )}&body=${encodeURIComponent(
@@ -530,6 +786,10 @@ export default function StudioDetail() {
     : visitCount > 0
     ? `Check-in (${visitCount}×)`
     : 'Check-in Passport';
+
+  const hasSelectedFormCoach =
+    Boolean(selectedCoachId && selectedCoachId !== '__other__') ||
+    (selectedCoachId === '__other__' && coachName.trim().length > 0);
 
   return (
     <main className="max-w-md mx-auto min-h-screen pb-16">
@@ -568,13 +828,35 @@ export default function StudioDetail() {
           </span>
         </div>
 
-        {/* Logo y Título sobre la portada */}
+        {/* Logo, Insignia de Plan B2B y Título sobre la portada */}
         <div className="absolute bottom-4 left-4 right-4 flex items-end gap-3 text-cream">
           <StudioLogo studio={studio} />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
+            {effectivePlan !== 'free' && (
+              <div className="mb-1">
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider shadow-sm ${
+                    effectivePlan === 'featured'
+                      ? 'bg-coral text-white'
+                      : 'bg-cream/95 text-navy'
+                  }`}
+                >
+                  {effectivePlan === 'featured' ? (
+                    <Award className="w-3 h-3" />
+                  ) : (
+                    <BadgeCheck className="w-3 h-3 text-coral" />
+                  )}
+                  {planMeta.badgeLabel}
+                </span>
+              </div>
+            )}
             <p className="text-[11px] uppercase tracking-[0.18em] text-cream/80 flex items-center gap-1 mb-0.5 truncate">
               <MapPin className="w-3 h-3 shrink-0" /> {studio.zone}
-              {studio.price_from ? ` · Desde $${studio.price_from} MXN` : ''}
+              {dropinPriceLabel
+                ? ` · Clase suelta ${dropinPriceLabel}`
+                : studio.price_from
+                ? ` · Desde $${studio.price_from} MXN`
+                : ''}
             </p>
             <h1
               className="text-2xl font-semibold leading-tight truncate"
@@ -619,7 +901,187 @@ export default function StudioDetail() {
           </button>
         </div>
 
-        {/* Recompensas Mensuales en este Estudio */}
+        {/* Bloque de Clase Suelta (Drop-in) */}
+        {showDropinBlock && (
+          <section className="bg-white rounded-2xl p-4 border border-navy/10 shadow-sm space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.18em] text-coral font-bold flex items-center gap-1">
+                  <Tag className="w-3 h-3" /> Clase suelta (Drop-in)
+                </p>
+                <h2
+                  className="text-xl font-semibold text-navy leading-tight mt-0.5"
+                  style={{ fontFamily: 'var(--font-serif), serif' }}
+                >
+                  {dropinPriceLabel ? dropinPriceLabel : 'Reserva directa'}
+                </h2>
+              </div>
+              {effectivePlan !== 'free' && (
+                <span className="text-[10px] font-semibold px-2.5 py-1 rounded-full bg-cream text-navy shrink-0">
+                  Directo con estudio
+                </span>
+              )}
+            </div>
+
+            {studio.dropin_notes && (
+              <p className="text-xs text-navy/75 leading-relaxed bg-cream/70 p-3 rounded-xl">
+                {studio.dropin_notes}
+              </p>
+            )}
+
+            {dropinUrl && (
+              <a
+                href={dropinUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-coral text-white text-xs font-semibold hover:opacity-95 transition shadow-xs"
+              >
+                Reservar clase suelta <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
+          </section>
+        )}
+
+        {/* Promociones y Cupones Activos (studio_promotions + promotion_claims) */}
+        {promotions.length > 0 && (
+          <section className="bg-white rounded-2xl p-4 border border-coral/25 shadow-sm space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Ticket className="w-4 h-4 text-coral shrink-0" />
+                <h2
+                  className="text-xl font-semibold text-navy leading-none"
+                  style={{ fontFamily: 'var(--font-serif), serif' }}
+                >
+                  Promociones y cupones
+                </h2>
+              </div>
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-coral/15 text-coral">
+                {promotions.length} {promotions.length === 1 ? 'activa' : 'activas'}
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              {promotions.map((promo) => {
+                const claim = claimsByPromoId[promo.id] || null;
+                const isClaiming = claimingPromoId === promo.id;
+                const typeLabel = PROMO_TYPE_LABELS[promo.type] || 'Promoción';
+
+                return (
+                  <div
+                    key={promo.id}
+                    className="p-3.5 rounded-xl bg-cream/75 border border-navy/10 space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-navy/10 text-navy">
+                            {typeLabel}
+                          </span>
+                          {promo.discount_label && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-coral text-white">
+                              {promo.discount_label}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-sm font-semibold text-navy leading-snug">
+                          {promo.title}
+                        </p>
+                      </div>
+                    </div>
+
+                    {promo.description && (
+                      <p className="text-xs text-navy/75 leading-relaxed">
+                        {promo.description}
+                      </p>
+                    )}
+
+                    {(promo.terms || promo.valid_until) && (
+                      <p className="text-[11px] text-navy/55 leading-snug">
+                        {promo.valid_until && (
+                          <span>
+                            Válido hasta{' '}
+                            {new Date(promo.valid_until).toLocaleDateString('es-MX', {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric',
+                            })}
+                          </span>
+                        )}
+                        {promo.valid_until && promo.terms ? ' · ' : ''}
+                        {promo.terms}
+                      </p>
+                    )}
+
+                    {claim ? (
+                      <div className="pt-2 border-t border-navy/10 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            {claim.status === 'redeemed'
+                              ? 'Canjeado ✓'
+                              : claim.status === 'expired'
+                              ? 'Expirado'
+                              : 'Cupón reclamado'}
+                          </span>
+                          <span className="text-[10px] text-navy/50">
+                            {new Date(claim.claimed_at).toLocaleDateString('es-MX', {
+                              day: 'numeric',
+                              month: 'short',
+                            })}
+                          </span>
+                        </div>
+
+                        {promo.coupon_code && (
+                          <div className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-xl border border-navy/15">
+                            <div>
+                              <p className="text-[9px] uppercase tracking-wider text-navy/45 font-bold">
+                                Código de cupón
+                              </p>
+                              <p className="text-xs font-mono font-bold text-navy tracking-wider">
+                                {promo.coupon_code}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyPromoCode(promo.coupon_code)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-navy text-cream text-[11px] font-semibold hover:bg-coral transition shrink-0"
+                            >
+                              {copiedCode === promo.coupon_code ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5" /> Copiado
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3.5 h-3.5" /> Copiar
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleClaimPromotion(promo)}
+                        disabled={isClaiming}
+                        className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-navy text-cream text-xs font-semibold hover:opacity-95 transition disabled:opacity-50"
+                      >
+                        {!userId && <Lock className="w-3.5 h-3.5" />}
+                        {isClaiming
+                          ? 'Reclamando...'
+                          : promo.coupon_code
+                          ? 'Reclamar y revelar código'
+                          : 'Reclamar promoción'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Recompensas Mensuales en este Estudio (monthly_rewards) */}
         {rewardTiers.length > 0 && (
           <section className="bg-white rounded-2xl p-4 border border-navy/10 shadow-sm space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -717,7 +1179,7 @@ export default function StudioDetail() {
           </div>
         )}
 
-        {/* Transparencia de Membresías */}
+        {/* Transparencia de Membresías + Indicador personalizado del plan del usuario */}
         <section className="bg-white rounded-2xl p-4 border border-navy/5 shadow-sm">
           <h2
             className="text-xl font-semibold text-navy mb-3"
@@ -725,6 +1187,45 @@ export default function StudioDetail() {
           >
             Membresías y reglas
           </h2>
+
+          {membershipMatch && (
+            <div
+              className={`mb-3.5 p-3 rounded-xl border flex items-start gap-2.5 text-xs ${
+                membershipMatch.status === 'included'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : membershipMatch.status === 'included_generic'
+                  ? 'bg-sky/20 border-sky/40 text-navy'
+                  : membershipMatch.status === 'upgrade_needed'
+                  ? 'bg-amber-50 border-amber-200 text-amber-900'
+                  : 'bg-coral/10 border-coral/25 text-navy'
+              }`}
+            >
+              {membershipMatch.status === 'included' ||
+              membershipMatch.status === 'included_generic' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700" />
+              ) : membershipMatch.status === 'upgrade_needed' ? (
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+              ) : (
+                <XCircle className="w-4 h-4 shrink-0 mt-0.5 text-coral" />
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold leading-snug">
+                  {membershipMatch.headline}
+                </p>
+                <p className="text-[11px] opacity-80 mt-0.5 leading-relaxed">
+                  {membershipMatch.detail}
+                </p>
+                {membershipMatch.status === 'included_generic' && (
+                  <Link
+                    href="/perfil"
+                    className="inline-block mt-1 text-[11px] font-semibold underline text-navy"
+                  >
+                    Configurar mi nivel en Perfil →
+                  </Link>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="space-y-3 text-xs">
             <div className="p-3 rounded-xl bg-cream/70">
@@ -875,9 +1376,9 @@ export default function StudioDetail() {
             </div>
           )}
 
-          {studio.website_url && (
+          {websiteUrl && (
             <a
-              href={studio.website_url}
+              href={websiteUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-navy text-cream text-xs font-semibold"
@@ -888,8 +1389,8 @@ export default function StudioDetail() {
         </section>
 
         {/* Reseñas y Coaches */}
-        <section className="bg-white rounded-2xl p-4 border border-navy/5 shadow-sm">
-          <div className="flex items-center justify-between mb-4">
+        <section className="bg-white rounded-2xl p-4 border border-navy/5 shadow-sm space-y-4">
+          <div className="flex items-center justify-between gap-2">
             <div>
               <h2
                 className="text-xl font-semibold text-navy leading-none"
@@ -898,39 +1399,193 @@ export default function StudioDetail() {
                 Reseñas y coaches
               </h2>
               <p className="text-[11px] text-navy/50 mt-1">
-                {reviews.length} {reviews.length === 1 ? 'reseña' : 'reseñas'}
+                {filteredReviews.length}{' '}
+                {filteredReviews.length === 1 ? 'reseña' : 'reseñas'}
+                {selectedCoachFilter !== 'all' ? ' filtradas' : ''}
               </p>
             </div>
             <button
               onClick={handleOpenReviewForm}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-navy text-cream text-xs font-medium"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-navy text-cream text-xs font-medium shrink-0"
             >
               {!userId && <Lock className="w-3 h-3" />}
               {showForm ? 'Cancelar' : '+ Escribir reseña'}
             </button>
           </div>
 
+          {/* Directorio de Coaches activos del estudio */}
+          {coaches.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-navy/50">
+                Coaches en {studio.name} (toca para filtrar)
+              </p>
+              <div className="flex gap-2.5 overflow-x-auto pb-1 no-scrollbar">
+                {coaches.map((coach) => {
+                  const isSelected = selectedCoachFilter === coach.id;
+                  const ig = normalizeInstagramHandle(coach.instagram_handle);
+                  const vibesList = normalizeVibesList(coach.vibes);
+                  const coachReviews = reviews.filter(
+                    (r) =>
+                      r.coach_id === coach.id ||
+                      (r.coach_name &&
+                        r.coach_name.trim().toLowerCase() ===
+                          coach.name.trim().toLowerCase())
+                  );
+                  const computedAvg =
+                    coach.avg_rating && Number(coach.avg_rating) > 0
+                      ? Number(coach.avg_rating).toFixed(1)
+                      : coachReviews.length > 0
+                      ? (
+                          coachReviews.reduce(
+                            (sum, r) => sum + Number(r.coach_rating || r.rating || 0),
+                            0
+                          ) / coachReviews.length
+                        ).toFixed(1)
+                      : null;
+
+                  return (
+                    <div
+                      key={coach.id}
+                      onClick={() =>
+                        setSelectedCoachFilter(isSelected ? 'all' : coach.id)
+                      }
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedCoachFilter(isSelected ? 'all' : coach.id);
+                        }
+                      }}
+                      className={`w-52 shrink-0 p-3 rounded-2xl border cursor-pointer transition space-y-2 ${
+                        isSelected
+                          ? 'bg-navy text-cream border-navy shadow-sm'
+                          : 'bg-cream/70 text-navy border-navy/10 hover:border-navy/30'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <CoachAvatar coach={coach} />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold truncate">{coach.name}</p>
+                          <div className="flex items-center gap-2 mt-0.5">
+                            <span
+                              className={`inline-flex items-center gap-0.5 text-[11px] font-semibold ${
+                                isSelected ? 'text-cream' : 'text-navy'
+                              }`}
+                            >
+                              <Star className="w-3 h-3 fill-coral text-coral" />
+                              {computedAvg || 'New'}
+                            </span>
+                            {ig && (
+                              <a
+                                href={`https://instagram.com/${encodeURIComponent(ig)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className={`inline-flex items-center gap-0.5 text-[10px] truncate hover:underline ${
+                                  isSelected ? 'text-cream/80' : 'text-navy/60'
+                                }`}
+                              >
+                                <Instagram className="w-2.5 h-2.5 shrink-0" />@{ig}
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {vibesList.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {vibesList.slice(0, 3).map((v) => (
+                            <span
+                              key={v}
+                              className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
+                                isSelected
+                                  ? 'bg-cream/15 text-cream'
+                                  : 'bg-white text-navy/75 border border-navy/10'
+                              }`}
+                            >
+                              {v}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Pills de filtro por coach (incluye coaches activos + históricos) */}
+          {(coaches.length > 0 || legacyCoachNames.length > 0) && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+              <button
+                type="button"
+                onClick={() => setSelectedCoachFilter('all')}
+                className={`px-3 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap transition shrink-0 ${
+                  selectedCoachFilter === 'all'
+                    ? 'bg-navy text-cream'
+                    : 'bg-cream text-navy/70 border border-navy/10'
+                }`}
+              >
+                Todas ({reviews.length})
+              </button>
+              {coaches.map((coach) => (
+                <button
+                  type="button"
+                  key={coach.id}
+                  onClick={() => setSelectedCoachFilter(coach.id)}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap transition shrink-0 ${
+                    selectedCoachFilter === coach.id
+                      ? 'bg-coral text-white'
+                      : 'bg-cream text-navy/75 border border-navy/10'
+                  }`}
+                >
+                  {coach.name}
+                </button>
+              ))}
+              {legacyCoachNames.map((name) => {
+                const key = `legacy:${name}`;
+                return (
+                  <button
+                    type="button"
+                    key={key}
+                    onClick={() => setSelectedCoachFilter(key)}
+                    className={`px-3 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap transition shrink-0 ${
+                      selectedCoachFilter === key
+                        ? 'bg-coral text-white'
+                        : 'bg-cream text-navy/75 border border-navy/10'
+                    }`}
+                  >
+                    {name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {/* Formulario para nueva reseña */}
           {showForm && userId && (
             <form
               onSubmit={handleSubmitReview}
-              className="bg-cream/80 rounded-2xl p-4 mb-4 space-y-3 border border-navy/10"
+              className="bg-cream/80 rounded-2xl p-4 space-y-3.5 border border-navy/10"
             >
+              {/* Calificación del Estudio */}
               <div>
                 <p className="text-[11px] font-semibold text-navy/70 mb-1.5">
-                  Calificación
+                  Calificación del estudio
                 </p>
                 <div className="flex gap-1.5">
                   {[1, 2, 3, 4, 5].map((star) => (
                     <button
                       type="button"
                       key={star}
-                      onClick={() => setRating(star)}
+                      onClick={() => setStudioRating(star)}
                       className="p-1"
                     >
                       <Star
                         className={`w-6 h-6 transition ${
-                          star <= rating
+                          star <= studioRating
                             ? 'fill-coral text-coral'
                             : 'text-navy/20'
                         }`}
@@ -940,7 +1595,8 @@ export default function StudioDetail() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              {/* Autor y Selector de Coach */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
                   type="text"
                   placeholder="Tu nombre o apodo"
@@ -948,13 +1604,88 @@ export default function StudioDetail() {
                   onChange={(e) => setAuthorName(e.target.value)}
                   className="px-3 py-2.5 rounded-xl bg-white border border-navy/10 text-xs focus:outline-none focus:border-navy"
                 />
+
+                <select
+                  value={selectedCoachId}
+                  onChange={(e) => {
+                    setSelectedCoachId(e.target.value);
+                    if (e.target.value !== '__other__') {
+                      setCoachName('');
+                    }
+                  }}
+                  className="px-3 py-2.5 rounded-xl bg-white border border-navy/10 text-xs text-navy focus:outline-none focus:border-navy"
+                >
+                  <option value="">Coach (opcional)</option>
+                  {coaches.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                  <option value="__other__">Otro coach...</option>
+                </select>
+              </div>
+
+              {selectedCoachId === '__other__' && (
                 <input
                   type="text"
-                  placeholder="Coach (opcional)"
+                  placeholder="Escribe el nombre del coach"
                   value={coachName}
                   onChange={(e) => setCoachName(e.target.value)}
-                  className="px-3 py-2.5 rounded-xl bg-white border border-navy/10 text-xs focus:outline-none focus:border-navy"
+                  className="w-full px-3 py-2.5 rounded-xl bg-white border border-navy/10 text-xs focus:outline-none focus:border-navy"
                 />
+              )}
+
+              {/* Calificación del Coach (si seleccionó coach) */}
+              {hasSelectedFormCoach && (
+                <div className="bg-white/80 rounded-xl p-3 border border-navy/10">
+                  <p className="text-[11px] font-semibold text-navy/70 mb-1.5">
+                    Calificación del coach
+                  </p>
+                  <div className="flex gap-1.5">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        type="button"
+                        key={star}
+                        onClick={() => setCoachRating(star)}
+                        className="p-0.5"
+                      >
+                        <Star
+                          className={`w-5 h-5 transition ${
+                            star <= coachRating
+                              ? 'fill-coral text-coral'
+                              : 'text-navy/20'
+                          }`}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Vibe tags opcionales */}
+              <div>
+                <p className="text-[11px] font-semibold text-navy/70 mb-1.5">
+                  Vibe de la clase (opcional)
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {REVIEW_VIBE_TAGS.map((tag) => {
+                    const active = selectedVibeTags.includes(tag);
+                    return (
+                      <button
+                        type="button"
+                        key={tag}
+                        onClick={() => toggleVibeTag(tag)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition ${
+                          active
+                            ? 'bg-navy text-cream'
+                            : 'bg-white text-navy/70 border border-navy/10'
+                        }`}
+                      >
+                        {tag}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <textarea
@@ -978,63 +1709,101 @@ export default function StudioDetail() {
           )}
 
           {/* Lista de reseñas */}
-          {reviews.length === 0 ? (
-            <div className="text-center py-6 bg-cream/50 rounded-xl">
-              <MessageSquare className="w-6 h-6 text-navy/30 mx-auto mb-2" />
+          {filteredReviews.length === 0 ? (
+            <div className="text-center py-6 bg-cream/50 rounded-xl space-y-2">
+              <MessageSquare className="w-6 h-6 text-navy/30 mx-auto" />
               <p className="text-xs text-navy/60">
-                Sé el primero en reseñar este estudio.
+                {selectedCoachFilter !== 'all'
+                  ? 'Aún no hay reseñas para este coach.'
+                  : 'Sé el primero en reseñar este estudio.'}
               </p>
+              {selectedCoachFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCoachFilter('all')}
+                  className="text-[11px] font-semibold text-coral underline"
+                >
+                  Ver todas las reseñas
+                </button>
+              )}
             </div>
           ) : (
             <div className="space-y-3">
-              {reviews.map((rev) => (
-                <div
-                  key={rev.id}
-                  className="p-3.5 rounded-xl bg-cream/60 border border-navy/5 space-y-1.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-navy">
-                      {rev.author_name || 'Miembro Orza'}
-                    </span>
-                    <span className="flex items-center gap-1 text-xs font-bold text-navy">
-                      <Star className="w-3 h-3 fill-coral text-coral" />
-                      {rev.rating}
-                    </span>
-                  </div>
-                  {rev.coach_name && (
-                    <p className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md bg-navy/5 text-navy">
-                      <UserCheck className="w-3 h-3 text-coral" />
-                      Coach: {rev.coach_name}
+              {filteredReviews.map((rev) => {
+                const displayStudioRating = rev.studio_rating ?? rev.rating;
+                const linkedCoach = rev.coach_id ? coachesById[rev.coach_id] : null;
+                const displayCoachName = linkedCoach?.name || rev.coach_name;
+                const reviewVibes = normalizeVibesList(rev.vibe_tags);
+
+                return (
+                  <div
+                    key={rev.id}
+                    className="p-3.5 rounded-xl bg-cream/60 border border-navy/5 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-navy">
+                        {rev.author_name || 'Miembro Orza'}
+                      </span>
+                      <span className="flex items-center gap-1 text-xs font-bold text-navy">
+                        <Star className="w-3 h-3 fill-coral text-coral" />
+                        {displayStudioRating}
+                      </span>
+                    </div>
+
+                    {displayCoachName && (
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md bg-navy/5 text-navy">
+                          <UserCheck className="w-3 h-3 text-coral" />
+                          Coach: {displayCoachName}
+                          {rev.coach_rating ? ` · ★ ${rev.coach_rating}` : ''}
+                        </span>
+                      </div>
+                    )}
+
+                    {reviewVibes.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {reviewVibes.map((tag) => (
+                          <span
+                            key={tag}
+                            className="text-[10px] px-2 py-0.5 rounded-full bg-white text-navy/70 border border-navy/10"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <p className="text-xs text-navy/80 leading-relaxed">
+                      {rev.comment}
                     </p>
-                  )}
-                  <p className="text-xs text-navy/80 leading-relaxed">
-                    {rev.comment}
-                  </p>
-                </div>
-              ))}
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>
 
-        {/* Reclamar Perfil (Para dueños de estudios) */}
-        <section className="bg-cream/80 rounded-2xl p-4 border border-navy/10 text-center space-y-2">
-          <p className="text-xs font-semibold text-navy">
-            ¿Eres dueño o parte del equipo de {studio.name}?
-          </p>
-          <p className="text-[11px] text-navy/65 leading-relaxed">
-            Reclama tu perfil para subir tu logo oficial, fotos del estudio y mantener tus reglas de membresía al día.
-          </p>
-          <a
-            href={claimMailto}
-            className="inline-flex items-center justify-center gap-1.5 mt-1 px-4 py-2 rounded-full bg-white border border-navy/15 text-navy text-xs font-semibold hover:bg-navy hover:text-cream transition shadow-xs"
-          >
-            <Mail className="w-3.5 h-3.5" />
-            Reclamar perfil
-          </a>
-        </section>
+        {/* Reclamar Perfil (solo si aún no tiene dueño asignado) */}
+        {!studio.owner_id && effectivePlan === 'free' && (
+          <section className="bg-cream/80 rounded-2xl p-4 border border-navy/10 text-center space-y-2">
+            <p className="text-xs font-semibold text-navy">
+              ¿Eres dueño o parte del equipo de {studio.name}?
+            </p>
+            <p className="text-[11px] text-navy/65 leading-relaxed">
+              Reclama tu perfil para subir tu logo oficial, fotos del estudio, gestionar coaches y activar promociones.
+            </p>
+            <a
+              href={claimMailto}
+              className="inline-flex items-center justify-center gap-1.5 mt-1 px-4 py-2 rounded-full bg-white border border-navy/15 text-navy text-xs font-semibold hover:bg-navy hover:text-cream transition shadow-xs"
+            >
+              <Mail className="w-3.5 h-3.5" />
+              Reclamar perfil
+            </a>
+          </section>
+        )}
       </div>
 
-      {/* Modal de Registro / Inicio de Sesión para Passport o Reseñas */}
+      {/* Modal de Registro / Inicio de Sesión para Passport, Reseñas o Promociones */}
       {authPrompt && (
         <div className="fixed inset-0 z-50 bg-navy/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-4">
           <div className="bg-cream w-full max-w-sm rounded-3xl p-6 shadow-xl border border-navy/10">
@@ -1057,11 +1826,15 @@ export default function StudioDetail() {
             >
               {authPrompt === 'passport'
                 ? 'Inicia sesión para hacer check-in'
+                : authPrompt === 'promo'
+                ? 'Inicia sesión para reclamar tu cupón'
                 : 'Solo la comunidad de Orza puede reseñar'}
             </h2>
             <p className="text-xs text-navy/70 mt-2 leading-relaxed">
               {authPrompt === 'passport'
                 ? `Crea tu cuenta gratis o inicia sesión para registrar tus visitas a ${studio.name} y llevar tu historial en el Passport.`
+                : authPrompt === 'promo'
+                ? `Crea tu cuenta gratis o inicia sesión para guardar promociones y cupones exclusivos de ${studio.name} en tu perfil.`
                 : `Crea tu cuenta gratis o inicia sesión para compartir tu reseña sobre ${studio.name} y ayudar a la comunidad.`}
             </p>
 

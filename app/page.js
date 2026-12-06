@@ -4,6 +4,15 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '../lib/supabase';
 import {
+  USER_SELECTABLE_TIERS_BY_APP,
+  getEffectivePlanTier,
+  getPlanSortWeight,
+  isPromotionCurrentlyValid,
+  isStudioIncludedInFilter,
+  formatDropinPrice,
+} from '../lib/monetization';
+import { useOrzaLang, UI_COPY } from '../lib/i18n';
+import {
   Search,
   MapPin,
   Star,
@@ -16,13 +25,12 @@ import {
   Flame,
   PawPrint,
   Navigation,
+  Award,
+  BadgeCheck,
+  Ticket,
+  Sparkles,
+  Globe,
 } from 'lucide-react';
-
-const TIERS_BY_APP = {
-  Wellhub: ['Gold', 'Gold+', 'Platinum', 'Diamond'],
-  TotalPass: ['TP2', 'TP3', 'TP4'],
-  Fitpass: ['Classic', 'Pro'],
-};
 
 const QUICK_DISCIPLINES = [
   'Pilates',
@@ -133,7 +141,13 @@ function StudioLogo({ studio }) {
 }
 
 export default function Home() {
+  const { lang, setLang } = useOrzaLang();
+  const t = UI_COPY[lang]?.home || UI_COPY.es.home;
+  const navCopy = UI_COPY[lang]?.nav || UI_COPY.es.nav;
+
   const [studios, setStudios] = useState([]);
+  const [promosByStudioId, setPromosByStudioId] = useState({});
+  const [userPlan, setUserPlan] = useState(null); // { membership, membership_tier }
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
 
@@ -147,6 +161,7 @@ export default function Home() {
   const [zone, setZone] = useState('Todas');
   const [appFilter, setAppFilter] = useState('Todas'); // Todas | Wellhub | TotalPass | Fitpass | Ninguna
   const [tierFilter, setTierFilter] = useState('Todos');
+  const [promosOnly, setPromosOnly] = useState(false);
 
   // Filtros avanzados (modal 3 rayas)
   const [showFilters, setShowFilters] = useState(false);
@@ -156,29 +171,66 @@ export default function Home() {
   const [petFriendlyOnly, setPetFriendlyOnly] = useState(false);
 
   useEffect(() => {
-    async function fetchStudios() {
-      const { data } = await supabase
-        .from('studios')
-        .select('*')
-        .or('is_demo.is.null,is_demo.eq.false')
-        .order('avg_rating', { ascending: false });
+    async function fetchDirectoryData() {
+      const [studiosRes, promosRes, sessionRes] = await Promise.all([
+        supabase
+          .from('studios')
+          .select('*')
+          .or('is_demo.is.null,is_demo.eq.false')
+          .order('avg_rating', { ascending: false }),
+        supabase
+          .from('studio_promotions')
+          .select('id, studio_id, title, discount_label, valid_from, valid_until, is_active')
+          .eq('is_active', true),
+        supabase.auth.getSession(),
+      ]);
 
-      if (data) setStudios(data);
+      if (studiosRes.data) setStudios(studiosRes.data);
+
+      if (promosRes.data) {
+        const now = new Date();
+        const grouped = {};
+        promosRes.data.forEach((p) => {
+          if (!isPromotionCurrentlyValid(p, now)) return;
+          if (!grouped[p.studio_id]) grouped[p.studio_id] = [];
+          grouped[p.studio_id].push(p);
+        });
+        setPromosByStudioId(grouped);
+      }
+
+      const session = sessionRes?.data?.session;
+      if (session?.user) {
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('membership, membership_tier')
+          .eq('id', session.user.id)
+          .single();
+
+        if (
+          profile?.membership &&
+          ['Wellhub', 'TotalPass', 'Fitpass'].includes(profile.membership) &&
+          profile?.membership_tier
+        ) {
+          setUserPlan({
+            membership: profile.membership,
+            membership_tier: profile.membership_tier,
+          });
+        }
+      }
+
       setLoading(false);
     }
-    fetchStudios();
+    fetchDirectoryData();
   }, []);
 
   const handleToggleNearby = () => {
     setLocationError('');
 
-    // Si ya está activo, lo desactiva
     if (sortByNear) {
       setSortByNear(false);
       return;
     }
 
-    // Si ya tenemos ubicación en memoria, solo activa el ordenamiento
     if (userLocation) {
       setSortByNear(true);
       return;
@@ -214,6 +266,23 @@ export default function Home() {
     setTierFilter('Todos');
   };
 
+  const isMyPlanActive = Boolean(
+    userPlan &&
+      appFilter === userPlan.membership &&
+      tierFilter === userPlan.membership_tier
+  );
+
+  const handleToggleMyPlan = () => {
+    if (!userPlan) return;
+    if (isMyPlanActive) {
+      setAppFilter('Todas');
+      setTierFilter('Todos');
+    } else {
+      setAppFilter(userPlan.membership);
+      setTierFilter(userPlan.membership_tier);
+    }
+  };
+
   const toggleAmenity = (item) => {
     setSelectedAmenities((prev) =>
       prev.includes(item) ? prev.filter((a) => a !== item) : [...prev, item]
@@ -225,6 +294,7 @@ export default function Home() {
     setZone('Todas');
     setAppFilter('Todas');
     setTierFilter('Todos');
+    setPromosOnly(false);
     setMinIntensity(0);
     setSelectedDiscipline('');
     setSelectedAmenities([]);
@@ -243,6 +313,7 @@ export default function Home() {
     zone !== 'Todas' ||
     appFilter !== 'Todas' ||
     tierFilter !== 'Todos' ||
+    promosOnly ||
     advancedCount > 0 ||
     sortByNear ||
     search.trim() !== '';
@@ -267,22 +338,11 @@ export default function Home() {
 
       const matchZone = zone === 'Todas' || s.zone === zone;
 
-      let matchApp = true;
-      if (appFilter === 'Wellhub') {
-        matchApp = s.wellhub_tier && s.wellhub_tier !== 'No';
-        if (matchApp && tierFilter !== 'Todos') matchApp = s.wellhub_tier === tierFilter;
-      } else if (appFilter === 'TotalPass') {
-        matchApp = s.totalpass_tier && s.totalpass_tier !== 'No';
-        if (matchApp && tierFilter !== 'Todos') matchApp = s.totalpass_tier === tierFilter;
-      } else if (appFilter === 'Fitpass') {
-        matchApp = Boolean(s.fitpass_accepted);
-        if (matchApp && tierFilter !== 'Todos') matchApp = s.fitpass_tier === tierFilter;
-      } else if (appFilter === 'Ninguna') {
-        matchApp =
-          (!s.wellhub_tier || s.wellhub_tier === 'No') &&
-          (!s.totalpass_tier || s.totalpass_tier === 'No') &&
-          !s.fitpass_accepted;
-      }
+      // Inclusión jerárquica por tier (Wellhub / TotalPass / Fitpass)
+      const matchApp = isStudioIncludedInFilter(s, appFilter, tierFilter);
+
+      const matchPromos =
+        !promosOnly || Boolean(promosByStudioId[s.id]?.length > 0);
 
       const matchIntensity =
         minIntensity === 0 || (s.intensity_level || 0) >= minIntensity;
@@ -310,6 +370,7 @@ export default function Home() {
         matchSearch &&
         matchZone &&
         matchApp &&
+        matchPromos &&
         matchIntensity &&
         matchDiscipline &&
         matchAmenities &&
@@ -323,17 +384,19 @@ export default function Home() {
         if (b.distanceKm == null) return -1;
         return a.distanceKm - b.distanceKm;
       }
-      return 0; // Mantiene el orden original por avg_rating
+      // Priorizar visualmente featured vigente -> partner -> free, conservando avg_rating DESC dentro de cada nivel
+      const planDiff = getPlanSortWeight(b) - getPlanSortWeight(a);
+      if (planDiff !== 0) return planDiff;
+      return (Number(b.avg_rating) || 0) - (Number(a.avg_rating) || 0);
     });
 
-  const availableTiers = TIERS_BY_APP[appFilter] || [];
+  const availableTiers = USER_SELECTABLE_TIERS_BY_APP[appFilter] || [];
 
   return (
     <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-24">
       {/* Header Editorial */}
-      <header className="flex items-center justify-between gap-3 mb-5">
+      <header className="flex items-center justify-between gap-2 mb-3">
         <div className="flex items-center gap-3 min-w-0">
-          {/* Emblema / Logo en tono azul tinta */}
           <img
             src="/orza-logo.png"
             alt="Orza · The Fitness Guide"
@@ -351,17 +414,54 @@ export default function Home() {
             </p>
           </div>
         </div>
-        <span className="text-[11px] font-medium px-3 py-1 rounded-full bg-navy/5 text-navy shrink-0 whitespace-nowrap">
-          {filtered.length} estudios
-        </span>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Selector ligero ES / EN */}
+          <div className="inline-flex rounded-full bg-white border border-navy/15 p-0.5 text-[10px] font-bold">
+            <button
+              type="button"
+              onClick={() => setLang('es')}
+              className={`px-2 py-0.5 rounded-full transition ${
+                lang === 'es' ? 'bg-navy text-cream' : 'text-navy/55'
+              }`}
+            >
+              ES
+            </button>
+            <button
+              type="button"
+              onClick={() => setLang('en')}
+              className={`px-2 py-0.5 rounded-full transition ${
+                lang === 'en' ? 'bg-navy text-cream' : 'text-navy/55'
+              }`}
+            >
+              EN
+            </button>
+          </div>
+
+          <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-navy/5 text-navy whitespace-nowrap">
+            {filtered.length} {t.studiosCount}
+          </span>
+        </div>
       </header>
+
+      {/* Acceso discreto a Guía para Visitantes */}
+      <div className="flex items-center justify-between gap-2 mb-3.5">
+        <Link
+          href="/visitantes"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-navy/10 text-[11px] font-medium text-navy/80 hover:border-coral hover:text-coral transition shadow-2xs"
+        >
+          <Globe className="w-3.5 h-3.5 text-coral" />
+          <span>{t.visitorsLink}</span>
+          <span className="text-navy/40">· CDMX Drop-in →</span>
+        </Link>
+      </div>
 
       {/* Buscador */}
       <div className="relative mb-3">
         <Search className="w-4 h-4 absolute left-3.5 top-3.5 text-navy/40" />
         <input
           type="text"
-          placeholder="Buscar estudio, clase o disciplina..."
+          placeholder={t.searchPlaceholder}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="w-full pl-10 pr-4 py-3 rounded-2xl bg-white border border-navy/10 text-sm focus:outline-none focus:border-navy shadow-sm"
@@ -379,7 +479,35 @@ export default function Home() {
               : 'bg-white text-navy/70 border border-navy/15'
           }`}
         >
-          Todos
+          {t.all}
+        </button>
+
+        {/* Botón rápido Mi plan (si el usuario tiene membership + membership_tier) */}
+        {userPlan && (
+          <button
+            onClick={handleToggleMyPlan}
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition shrink-0 ${
+              isMyPlanActive
+                ? 'bg-coral text-white'
+                : 'bg-white text-navy border border-coral/35'
+            }`}
+          >
+            <Sparkles className="w-3 h-3" />
+            {t.myPlan} ({userPlan.membership_tier})
+          </button>
+        )}
+
+        {/* Filtro rápido Con promociones */}
+        <button
+          onClick={() => setPromosOnly((prev) => !prev)}
+          className={`flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium whitespace-nowrap transition shrink-0 ${
+            promosOnly
+              ? 'bg-coral text-white'
+              : 'bg-white text-navy border border-navy/15'
+          }`}
+        >
+          <Ticket className="w-3 h-3" />
+          {t.withPromos}
         </button>
 
         {/* Botón Cerca de mí */}
@@ -393,7 +521,7 @@ export default function Home() {
           }`}
         >
           <Navigation className="w-3 h-3" />
-          {locating ? 'Ubicando...' : 'Cerca de mí'}
+          {locating ? t.locating : t.nearMe}
         </button>
 
         {/* Dropdown Ubicación */}
@@ -406,7 +534,7 @@ export default function Home() {
               : 'bg-white text-navy border border-navy/15'
           }`}
         >
-          <option value="Todas">Ubicación</option>
+          <option value="Todas">{t.location}</option>
           {zones.map((z) => (
             <option key={z} value={z}>
               {z}
@@ -424,14 +552,14 @@ export default function Home() {
               : 'bg-white text-navy border border-navy/15'
           }`}
         >
-          <option value="Todas">Membresía</option>
+          <option value="Todas">{t.membership}</option>
           <option value="Wellhub">Wellhub</option>
           <option value="TotalPass">TotalPass</option>
           <option value="Fitpass">Fitpass</option>
-          <option value="Ninguna">Solo Directo</option>
+          <option value="Ninguna">{t.directOnly}</option>
         </select>
 
-        {/* Dropdown Nivel (dinámico según Membresía) */}
+        {/* Dropdown Nivel (inclusión jerárquica según Membresía) */}
         {availableTiers.length > 0 && (
           <select
             value={tierFilter}
@@ -442,10 +570,10 @@ export default function Home() {
                 : 'bg-white text-navy border border-navy/15'
             }`}
           >
-            <option value="Todos">Nivel</option>
-            {availableTiers.map((t) => (
-              <option key={t} value={t}>
-                {t}
+            <option value="Todos">{t.tier}</option>
+            {availableTiers.map((tierOpt) => (
+              <option key={tierOpt} value={tierOpt}>
+                {tierOpt}
               </option>
             ))}
           </select>
@@ -461,7 +589,7 @@ export default function Home() {
           }`}
         >
           <SlidersHorizontal className="w-3.5 h-3.5" />
-          Filtros
+          {t.filters}
           {advancedCount > 0 && (
             <span className="bg-coral text-white text-[10px] w-4 h-4 rounded-full flex items-center justify-center">
               {advancedCount}
@@ -469,6 +597,13 @@ export default function Home() {
           )}
         </button>
       </div>
+
+      {/* Nota sutil de inclusión jerárquica cuando se filtra por nivel */}
+      {tierFilter !== 'Todos' && (
+        <p className="text-[11px] text-navy/60 mb-3 px-1">
+          {t.hierarchicalHint}
+        </p>
+      )}
 
       {/* Aviso sutil si falla la ubicación */}
       {locationError && (
@@ -482,34 +617,49 @@ export default function Home() {
 
       {/* Lista de Estudios */}
       {loading ? (
-        <p className="text-center text-sm text-navy/50 py-12">Cargando estudios...</p>
+        <p className="text-center text-sm text-navy/50 py-12">{t.loading}</p>
       ) : filtered.length === 0 ? (
         <div className="text-center py-12">
-          <p className="text-sm text-navy/60 mb-3">No hay estudios con estos filtros.</p>
+          <p className="text-sm text-navy/60 mb-3">{t.empty}</p>
           <button
             onClick={resetAll}
             className="text-xs font-medium px-4 py-2 rounded-full bg-navy text-cream"
           >
-            Limpiar filtros
+            {t.clearFilters}
           </button>
         </div>
       ) : (
         <div className="space-y-4">
           {filtered.map((studio) => {
             const distanceLabel = formatDistance(studio.distanceKm);
+            const effectivePlan = getEffectivePlanTier(studio);
+            const activePromos = promosByStudioId[studio.id] || [];
+            const topPromo = activePromos[0] || null;
+            const dropinPriceLabel = formatDropinPrice(
+              studio.dropin_price,
+              studio.dropin_currency || 'MXN'
+            );
 
             return (
               <Link
                 href={`/studio/${studio.slug}`}
                 key={studio.id}
-                className="block bg-white rounded-2xl overflow-hidden border border-navy/5 shadow-sm hover:shadow-md transition"
+                className={`block bg-white rounded-2xl overflow-hidden border shadow-sm hover:shadow-md transition ${
+                  effectivePlan === 'featured'
+                    ? 'border-coral/35'
+                    : 'border-navy/5'
+                }`}
               >
                 {/* Foto / Portada del Estudio */}
                 <div className="relative h-36 w-full bg-gradient-to-br from-navy via-navy/90 to-sky/80">
                   <img
                     src={
                       studio.image_url ||
-                      getFallbackImage(studio.name, studio.disciplines, studio.classes)
+                      getFallbackImage(
+                        studio.name,
+                        studio.disciplines,
+                        studio.classes
+                      )
                     }
                     alt={studio.name}
                     className="w-full h-full object-cover"
@@ -524,24 +674,51 @@ export default function Home() {
                     </span>
                   </div>
 
-                  {/* Exigencia flotante */}
-                  {studio.intensity_level && (
-                    <div className="absolute top-3 left-3 flex items-center gap-1 bg-navy/80 backdrop-blur text-cream px-2.5 py-1 rounded-full text-[11px] font-medium">
-                      <Flame className="w-3 h-3 text-coral" />
-                      {studio.intensity_level}/5
-                    </div>
-                  )}
+                  {/* Exigencia e Insignia discreta de Plan B2B */}
+                  <div className="absolute top-3 left-3 flex items-center gap-1.5 flex-wrap">
+                    {effectivePlan !== 'free' && (
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider shadow-sm ${
+                          effectivePlan === 'featured'
+                            ? 'bg-coral text-white'
+                            : 'bg-cream/95 text-navy'
+                        }`}
+                      >
+                        {effectivePlan === 'featured' ? (
+                          <Award className="w-3 h-3" />
+                        ) : (
+                          <BadgeCheck className="w-3 h-3 text-coral" />
+                        )}
+                        {effectivePlan === 'featured' ? t.featured : t.partner}
+                      </span>
+                    )}
+
+                    {studio.intensity_level && (
+                      <div className="flex items-center gap-1 bg-navy/80 backdrop-blur text-cream px-2.5 py-1 rounded-full text-[11px] font-medium">
+                        <Flame className="w-3 h-3 text-coral" />
+                        {studio.intensity_level}/5
+                      </div>
+                    )}
+                  </div>
 
                   {/* Logo del Estudio en esquina inferior izquierda */}
                   <div className="absolute bottom-3 left-3">
                     <StudioLogo studio={studio} />
                   </div>
+
+                  {/* Badge discreto de promoción activa en esquina inferior derecha */}
+                  {topPromo && (
+                    <div className="absolute bottom-3 right-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-coral text-white text-[10px] font-bold shadow-sm">
+                      <Ticket className="w-3 h-3" />
+                      {topPromo.discount_label || t.activePromo}
+                    </div>
+                  )}
                 </div>
 
                 {/* Contenido de la Tarjeta */}
                 <div className="p-4">
                   <div className="flex justify-between items-start gap-2 mb-1.5">
-                    <div>
+                    <div className="min-w-0">
                       <h2 className="font-semibold text-base text-navy leading-snug">
                         {studio.name}
                       </h2>
@@ -550,16 +727,25 @@ export default function Home() {
                         <span>{studio.zone}</span>
                         {distanceLabel && (
                           <span className="text-coral font-medium">
-                            · a {distanceLabel}
+                            · {distanceLabel}
                           </span>
                         )}
                       </p>
                     </div>
-                    {studio.price_from && (
-                      <span className="text-[11px] font-medium text-navy/60 whitespace-nowrap">
-                        Desde ${studio.price_from}
+                    {dropinPriceLabel ? (
+                      <div className="text-right shrink-0">
+                        <span className="block text-[9px] uppercase tracking-wider text-navy/45 font-semibold">
+                          {t.dropin}
+                        </span>
+                        <span className="text-xs font-bold text-navy whitespace-nowrap">
+                          {dropinPriceLabel}
+                        </span>
+                      </div>
+                    ) : studio.price_from ? (
+                      <span className="text-[11px] font-medium text-navy/60 whitespace-nowrap shrink-0">
+                        {t.fromPrice} ${studio.price_from}
                       </span>
-                    )}
+                    ) : null}
                   </div>
 
                   {/* Disciplinas */}
@@ -608,7 +794,7 @@ export default function Home() {
                 className="text-2xl font-semibold text-navy"
                 style={{ fontFamily: 'var(--font-serif), serif' }}
               >
-                Filtros avanzados
+                {t.advancedTitle}
               </h3>
               <button
                 onClick={() => setShowFilters(false)}
@@ -621,7 +807,7 @@ export default function Home() {
             {/* Exigencia */}
             <div className="mb-5">
               <p className="text-xs font-semibold uppercase tracking-wider text-navy/60 mb-2.5">
-                Nivel de exigencia mínimo
+                {t.minIntensity}
               </p>
               <div className="flex gap-2">
                 {[0, 2, 3, 4, 5].map((lvl) => (
@@ -634,7 +820,7 @@ export default function Home() {
                         : 'bg-white text-navy border border-navy/10'
                     }`}
                   >
-                    {lvl === 0 ? 'Cualquiera' : `${lvl}+`}
+                    {lvl === 0 ? t.any : `${lvl}+`}
                   </button>
                 ))}
               </div>
@@ -643,7 +829,7 @@ export default function Home() {
             {/* Tipo de Ejercicio */}
             <div className="mb-5">
               <p className="text-xs font-semibold uppercase tracking-wider text-navy/60 mb-2.5">
-                Tipo de ejercicio
+                {t.exerciseType}
               </p>
               <div className="flex flex-wrap gap-2">
                 {QUICK_DISCIPLINES.map((d) => (
@@ -667,7 +853,7 @@ export default function Home() {
             {/* Amenities */}
             <div className="mb-5">
               <p className="text-xs font-semibold uppercase tracking-wider text-navy/60 mb-2.5">
-                Amenities
+                {t.amenities}
               </p>
               <div className="flex flex-wrap gap-2">
                 {QUICK_AMENITIES.map((a) => (
@@ -690,7 +876,7 @@ export default function Home() {
             <div className="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-navy/10 mb-6">
               <div className="flex items-center gap-2 text-sm font-medium text-navy">
                 <PawPrint className="w-4 h-4 text-coral" />
-                Solo Pet Friendly
+                {t.petFriendlyOnly}
               </div>
               <button
                 onClick={() => setPetFriendlyOnly(!petFriendlyOnly)}
@@ -712,13 +898,13 @@ export default function Home() {
                 onClick={resetAll}
                 className="flex-1 py-3 rounded-2xl text-xs font-semibold bg-white border border-navy/15 text-navy"
               >
-                Limpiar
+                {t.clear}
               </button>
               <button
                 onClick={() => setShowFilters(false)}
                 className="flex-1 py-3 rounded-2xl text-xs font-semibold bg-navy text-cream"
               >
-                Ver {filtered.length} estudios
+                {t.seeStudios} ({filtered.length})
               </button>
             </div>
           </div>
@@ -730,19 +916,19 @@ export default function Home() {
         <div className="max-w-md mx-auto flex justify-around py-3 text-[11px] font-medium text-navy/50">
           <Link href="/" className="flex flex-col items-center gap-1 text-navy">
             <Compass className="w-5 h-5" />
-            Explorar
+            {navCopy.explore}
           </Link>
           <Link href="/passport" className="flex flex-col items-center gap-1">
             <BookOpen className="w-5 h-5" />
-            Passport
+            {navCopy.passport}
           </Link>
           <Link href="/top4" className="flex flex-col items-center gap-1">
             <Trophy className="w-5 h-5" />
-            Top 4
+            {navCopy.top4}
           </Link>
           <Link href="/perfil" className="flex flex-col items-center gap-1">
             <User className="w-5 h-5" />
-            Perfil
+            {navCopy.profile}
           </Link>
         </div>
       </nav>
