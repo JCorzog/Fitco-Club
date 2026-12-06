@@ -392,7 +392,7 @@ export default function VisitantesPage() {
                         href={`/studio/${studio.slug}`}
                         className="text-[11px] font-bold text-coral underline shrink-0"
                       >
-                        Ver →
+                        {t.viewPromo}
                       </Link>
                     </div>
                   )}

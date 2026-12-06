@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
 import {
   PLAN_TIERS,
+  WELLHUB_OPTIONS,
   getEffectivePlanTier,
   normalizeInstagramHandle,
   normalizeVibesList,
@@ -33,7 +34,6 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 
-const WELLHUB_OPTIONS = ['No', 'Gold', 'Gold+', 'Platinum', 'Diamond'];
 const TOTALPASS_OPTIONS = ['No', 'TP2', 'TP3', 'TP4'];
 const FITPASS_OPTIONS = ['', 'Classic', 'Pro'];
 
