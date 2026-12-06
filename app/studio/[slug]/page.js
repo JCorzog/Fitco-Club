@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '../../../lib/supabase';
 import { useOrzaLang, UI_COPY } from '../../../lib/i18n';
+import StudioLogo from '../../../components/StudioLogo';
 import {
   PLAN_TIERS,
   canSeeDemoStudios,
@@ -119,50 +120,6 @@ function getFallbackImage(name = '', disciplines = [], classes = []) {
     return 'https://images.unsplash.com/photo-1517836357463-d25dfeac3438?auto=format&fit=crop&w=1000&q=80';
   }
   return 'https://images.unsplash.com/photo-1571019614242-c5c5dee9f50b?auto=format&fit=crop&w=1000&q=80';
-}
-
-function getAutoLogoUrl(websiteUrl) {
-  if (!websiteUrl) return null;
-  try {
-    const url = new URL(
-      websiteUrl.startsWith('http') ? websiteUrl : `https://${websiteUrl}`
-    );
-    return `https://www.google.com/s2/favicons?domain=${url.hostname}&sz=128`;
-  } catch {
-    return null;
-  }
-}
-
-function StudioLogo({ studio }) {
-  const [imgError, setImgError] = useState(false);
-  const logoSrc = studio.logo_url || getAutoLogoUrl(studio.website_url);
-
-  const initials = (studio.name || 'OZ')
-    .trim()
-    .split(/\s+/)
-    .map((w) => w[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
-
-  if (!logoSrc || imgError) {
-    return (
-      <div className="w-12 h-12 rounded-2xl bg-navy text-cream border-2 border-white/90 shadow-md flex items-center justify-center text-sm font-bold tracking-wider shrink-0">
-        {initials}
-      </div>
-    );
-  }
-
-  return (
-    <div className="w-12 h-12 rounded-2xl bg-white border-2 border-white shadow-md overflow-hidden flex items-center justify-center p-1.5 shrink-0">
-      <img
-        src={logoSrc}
-        alt={`Logo ${studio.name}`}
-        onError={() => setImgError(true)}
-        className="w-full h-full object-contain"
-      />
-    </div>
-  );
 }
 
 function CoachAvatar({ coach }) {
@@ -860,9 +817,9 @@ export default function StudioDetail() {
         </div>
 
         {/* Logo, Insignia de Plan B2B y Título sobre la portada */}
-        <div className="absolute bottom-4 left-4 right-4 flex items-end gap-3 text-cream">
-          <StudioLogo studio={studio} />
-          <div className="min-w-0 flex-1">
+        <div className="absolute bottom-4 inset-x-5 flex items-end gap-3 text-cream">
+          <StudioLogo studio={studio} size="md" />
+          <div className="min-w-0 flex-1 pr-2">
             {effectivePlan !== 'free' && (
               <div className="mb-1">
                 <span
@@ -881,16 +838,23 @@ export default function StudioDetail() {
                 </span>
               </div>
             )}
-            <p className="text-[11px] uppercase tracking-[0.18em] text-cream/80 flex items-center gap-1 mb-0.5 truncate">
-              <MapPin className="w-3 h-3 shrink-0" /> {studio.zone}
-              {dropinPriceLabel
-                ? ` · Clase suelta ${dropinPriceLabel}`
-                : studio.price_from
-                ? ` · Desde $${studio.price_from} MXN`
-                : ''}
-            </p>
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] uppercase tracking-[0.12em] text-cream/85 mb-0.5">
+              <span className="inline-flex items-center gap-1 min-w-0">
+                <MapPin className="w-3 h-3 shrink-0" />
+                <span className="truncate">{studio.zone}</span>
+              </span>
+              {dropinPriceLabel ? (
+                <span className="whitespace-nowrap text-cream/90">
+                  · Clase suelta {dropinPriceLabel}
+                </span>
+              ) : studio.price_from ? (
+                <span className="whitespace-nowrap text-cream/90">
+                  · Desde ${studio.price_from} MXN
+                </span>
+              ) : null}
+            </div>
             <h1
-              className="text-2xl font-semibold leading-tight truncate"
+              className="text-2xl font-semibold leading-tight truncate pr-1"
               style={{ fontFamily: 'var(--font-serif), serif' }}
             >
               {studio.name}
