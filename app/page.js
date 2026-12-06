@@ -13,6 +13,7 @@ import {
   formatDropinPrice,
 } from '../lib/monetization';
 import { useOrzaLang, UI_COPY } from '../lib/i18n';
+import StudioLogo from '../components/StudioLogo';
 import {
   Search,
   MapPin,
@@ -95,50 +96,6 @@ function getFallbackImage(name = '', disciplines = [], classes = []) {
     return 'https://images.unsplash.com/photo-1517836357463-d25dfeac3438?auto=format&fit=crop&w=800&q=80';
   }
   return 'https://images.unsplash.com/photo-1571019614242-c5c5dee9f50b?auto=format&fit=crop&w=800&q=80';
-}
-
-function getAutoLogoUrl(websiteUrl) {
-  if (!websiteUrl) return null;
-  try {
-    const url = new URL(
-      websiteUrl.startsWith('http') ? websiteUrl : `https://${websiteUrl}`
-    );
-    return `https://www.google.com/s2/favicons?domain=${url.hostname}&sz=128`;
-  } catch {
-    return null;
-  }
-}
-
-function StudioLogo({ studio }) {
-  const [imgError, setImgError] = useState(false);
-  const logoSrc = studio.logo_url || getAutoLogoUrl(studio.website_url);
-
-  const initials = (studio.name || 'OZ')
-    .trim()
-    .split(/\s+/)
-    .map((w) => w[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
-
-  if (!logoSrc || imgError) {
-    return (
-      <div className="w-11 h-11 rounded-xl bg-navy text-cream border-2 border-white shadow-md flex items-center justify-center text-xs font-bold tracking-wider shrink-0">
-        {initials}
-      </div>
-    );
-  }
-
-  return (
-    <div className="w-11 h-11 rounded-xl bg-white border-2 border-white shadow-md overflow-hidden flex items-center justify-center p-1 shrink-0">
-      <img
-        src={logoSrc}
-        alt={`Logo ${studio.name}`}
-        onError={() => setImgError(true)}
-        className="w-full h-full object-contain"
-      />
-    </div>
-  );
 }
 
 export default function Home() {
