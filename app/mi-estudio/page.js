@@ -6,6 +6,8 @@ import { supabase } from '../../lib/supabase';
 import {
   PLAN_TIERS,
   WELLHUB_OPTIONS,
+  TOTALPASS_OPTIONS,
+  FITPASS_OPTIONS,
   DEMO_STUDIO_SLUG,
   canSeeDemoStudios,
   getEffectivePlanTier,
@@ -35,9 +37,6 @@ import {
   CheckCircle2,
   SlidersHorizontal,
 } from 'lucide-react';
-
-const TOTALPASS_OPTIONS = ['No', 'TP2', 'TP3', 'TP4'];
-const FITPASS_OPTIONS = ['', 'Classic', 'Pro'];
 
 function getCdmxCurrentMonth() {
   return new Intl.DateTimeFormat('en-CA', {
@@ -1153,7 +1152,7 @@ export default function MyStudioPortalPage() {
                 type="text"
                 value={wellhubRulesDraft}
                 onChange={(e) => setWellhubRulesDraft(e.target.value)}
-                placeholder="Reglas Wellhub (ej. 1 clase por día, horarios...)"
+                placeholder="Reglas Wellhub (ej. reserva previa, horarios, restricciones...)"
                 className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-navy/10 text-xs text-navy outline-none"
               />
             </div>

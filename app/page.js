@@ -571,7 +571,7 @@ export default function Home() {
           <option value="Ninguna">{t.directOnly}</option>
         </select>
 
-        {/* Dropdown Nivel (inclusión jerárquica según Membresía) */}
+        {/* Dropdown Nivel (inclusión jerárquica acumulativa según Membresía) */}
         {availableTiers.length > 0 && (
           <select
             value={tierFilter}
@@ -583,9 +583,9 @@ export default function Home() {
             }`}
           >
             <option value="Todos">{t.tier}</option>
-            {availableTiers.map((tierOpt) => (
+            {availableTiers.map((tierOpt, idx) => (
               <option key={tierOpt} value={tierOpt}>
-                {tierOpt}
+                {idx === 0 ? tierOpt : `${t.upToTier} ${tierOpt}`}
               </option>
             ))}
           </select>
@@ -610,10 +610,13 @@ export default function Home() {
         </button>
       </div>
 
-      {/* Nota sutil de inclusión jerárquica cuando se filtra por nivel */}
+      {/* Nota sutil de inclusión jerárquica acumulativa cuando se filtra por nivel */}
       {tierFilter !== 'Todos' && (
         <p className="text-[11px] text-navy/60 mb-3 px-1">
-          {t.hierarchicalHint}
+          {availableTiers.length > 0 &&
+          availableTiers.indexOf(tierFilter) > 0
+            ? `${t.myPlan}: ${tierFilter} (${t.includesRange} ${availableTiers[0]}–${tierFilter})`
+            : `${t.myPlan}: ${tierFilter} · ${t.hierarchicalHint}`}
         </p>
       )}
 
