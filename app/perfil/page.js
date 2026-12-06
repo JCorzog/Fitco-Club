@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '../../lib/supabase';
 import {
   USER_SELECTABLE_TIERS_BY_APP,
+  canSeeDemoStudios,
   getEffectivePlanTier,
 } from '../../lib/monetization';
 import {
@@ -120,18 +121,7 @@ export default function PerfilPage() {
   async function loadUserAndProfile() {
     setLoading(true);
 
-    const [sessionRes, realStudiosCountRes] = await Promise.all([
-      supabase.auth.getSession(),
-      supabase
-        .from('studios')
-        .select('id', { count: 'exact', head: true })
-        .or('is_demo.is.null,is_demo.eq.false'),
-    ]);
-
-    if (typeof realStudiosCountRes.count === 'number') {
-      setTotalRealStudios(realStudiosCountRes.count);
-    }
-
+    const sessionRes = await supabase.auth.getSession();
     const session = sessionRes?.data?.session;
     const localTop4 = JSON.parse(localStorage.getItem('fitco_top4') || '[]');
     setTop4Count(localTop4.length);
@@ -184,6 +174,19 @@ export default function PerfilPage() {
           .order('claimed_at', { ascending: false }),
       ]);
 
+      const allowDemo = canSeeDemoStudios(session.user, profileRes.data);
+
+      let studiosCountQuery = supabase
+        .from('studios')
+        .select('id', { count: 'exact', head: true });
+      if (!allowDemo) {
+        studiosCountQuery = studiosCountQuery.or('is_demo.is.null,is_demo.eq.false');
+      }
+      const visibleStudiosCountRes = await studiosCountQuery;
+      if (typeof visibleStudiosCountRes.count === 'number') {
+        setTotalRealStudios(visibleStudiosCountRes.count);
+      }
+
       const currentRole = profileRes.data?.role || 'user';
       let mergedTop4Ids = localTop4;
 
@@ -203,10 +206,14 @@ export default function PerfilPage() {
 
       // Cargar detalles de los estudios del Top 4 para tarjeta 9:16
       if (mergedTop4Ids.length > 0) {
-        const { data: top4Data } = await supabase
+        let top4Query = supabase
           .from('studios')
-          .select('id, name, zone, disciplines')
+          .select('id, name, zone, disciplines, is_demo')
           .in('id', mergedTop4Ids);
+        if (!allowDemo) {
+          top4Query = top4Query.or('is_demo.is.null,is_demo.eq.false');
+        }
+        const { data: top4Data } = await top4Query;
 
         if (top4Data) {
           const ordered = mergedTop4Ids
@@ -218,11 +225,13 @@ export default function PerfilPage() {
         setTop4Studios([]);
       }
 
-      // Conteos reales de Passport (respetando is_demo = false para usuarios reales)
+      // Conteos reales de Passport (respetando is_demo = false para usuarios regulares)
       if (entriesRes.data) {
         const validEntries =
           currentRole === 'demo_user'
             ? entriesRes.data
+            : allowDemo
+            ? entriesRes.data.filter((e) => !e.is_demo && Boolean(e.studios))
             : entriesRes.data.filter(
                 (e) => !e.is_demo && e.studios && !e.studios.is_demo
               );
@@ -296,6 +305,15 @@ export default function PerfilPage() {
         }
       }
     } else {
+      const { count: realStudiosCount } = await supabase
+        .from('studios')
+        .select('id', { count: 'exact', head: true })
+        .or('is_demo.is.null,is_demo.eq.false');
+
+      if (typeof realStudiosCount === 'number') {
+        setTotalRealStudios(realStudiosCount);
+      }
+
       setUser(null);
       setPassportCount(0);
       setTotalVisitsCount(0);
@@ -545,6 +563,10 @@ export default function PerfilPage() {
     : 'OZ';
 
   const hasAdminAccess = ['admin_1', 'admin_2', 'auditor', 'admin'].includes(role);
+  const isDemoStudioAccount =
+    role === 'demo_studio' ||
+    String(user?.email || '').trim().toLowerCase() === 'demo.studio@orzaguide.com' ||
+    user?.id === 'd8ce60fb-33ff-400b-99e8-16fbd782a5b3';
   const selectableTiers = USER_SELECTABLE_TIERS_BY_APP[membership] || [];
 
   return (
@@ -755,7 +777,7 @@ export default function PerfilPage() {
             </Link>
           )}
 
-          {(ownedStudiosCount > 0 || role === 'demo_studio') && (
+          {(ownedStudiosCount > 0 || isDemoStudioAccount) && (
             <Link
               href="/mi-estudio"
               className="mb-4 flex items-center justify-between p-4 rounded-2xl bg-white border border-navy/15 text-navy shadow-sm hover:border-navy transition"
@@ -767,7 +789,7 @@ export default function PerfilPage() {
                 <div>
                   <div className="flex items-center gap-1.5">
                     <p className="text-xs font-bold uppercase tracking-wider">
-                      {role === 'demo_studio'
+                      {isDemoStudioAccount
                         ? 'Portal Estudio (Modo Demo)'
                         : 'Administrar mi Estudio'}
                     </p>
@@ -778,7 +800,7 @@ export default function PerfilPage() {
                     )}
                   </div>
                   <p className="text-[11px] text-navy/60">
-                    {role === 'demo_studio'
+                    {isDemoStudioAccount
                       ? 'Simular promociones y estadísticas para ventas'
                       : 'Drop-in, coaches, promociones y métricas reales'}
                   </p>

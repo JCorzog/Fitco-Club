@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { supabase } from '../../../lib/supabase';
 import {
   PLAN_TIERS,
+  canSeeDemoStudios,
   getEffectivePlanTier,
   formatDropinPrice,
   normalizeExternalUrl,
@@ -301,8 +302,6 @@ export default function StudioDetail() {
       .single();
 
     if (studioData) {
-      setStudio(studioData);
-
       let savedTop4 = JSON.parse(localStorage.getItem('fitco_top4') || '[]');
 
       const [sessionRes, reviewsRes, coachesRes, promosRes] = await Promise.all([
@@ -330,14 +329,27 @@ export default function StudioDetail() {
       ]);
 
       const session = sessionRes?.data?.session;
+      let profile = null;
+
+      if (session?.user) {
+        const { data: profileData } = await supabase
+          .from('profiles')
+          .select('id, email, top4, name, role, membership, membership_tier')
+          .eq('id', session.user.id)
+          .single();
+        profile = profileData || null;
+      }
+
+      if (studioData.is_demo && !canSeeDemoStudios(session?.user, profile)) {
+        setStudio(null);
+        setLoading(false);
+        return;
+      }
+
+      setStudio(studioData);
 
       if (session?.user) {
         setUserId(session.user.id);
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('top4, name, role, membership, membership_tier')
-          .eq('id', session.user.id)
-          .single();
 
         if (profile) {
           setUserRole(profile.role || 'user');

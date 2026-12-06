@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { supabase } from '../lib/supabase';
 import {
   USER_SELECTABLE_TIERS_BY_APP,
+  canSeeDemoStudios,
   getEffectivePlanTier,
   getPlanSortWeight,
   isPromotionCurrentlyValid,
@@ -172,39 +173,25 @@ export default function Home() {
 
   useEffect(() => {
     async function fetchDirectoryData() {
-      const [studiosRes, promosRes, sessionRes] = await Promise.all([
-        supabase
-          .from('studios')
-          .select('*')
-          .or('is_demo.is.null,is_demo.eq.false')
-          .order('avg_rating', { ascending: false }),
+      const [sessionRes, promosRes] = await Promise.all([
+        supabase.auth.getSession(),
         supabase
           .from('studio_promotions')
           .select('id, studio_id, title, discount_label, valid_from, valid_until, is_active')
           .eq('is_active', true),
-        supabase.auth.getSession(),
       ]);
 
-      if (studiosRes.data) setStudios(studiosRes.data);
-
-      if (promosRes.data) {
-        const now = new Date();
-        const grouped = {};
-        promosRes.data.forEach((p) => {
-          if (!isPromotionCurrentlyValid(p, now)) return;
-          if (!grouped[p.studio_id]) grouped[p.studio_id] = [];
-          grouped[p.studio_id].push(p);
-        });
-        setPromosByStudioId(grouped);
-      }
-
       const session = sessionRes?.data?.session;
+      let profile = null;
+
       if (session?.user) {
-        const { data: profile } = await supabase
+        const { data: profileData } = await supabase
           .from('profiles')
-          .select('membership, membership_tier')
+          .select('id, email, role, membership, membership_tier')
           .eq('id', session.user.id)
           .single();
+
+        profile = profileData || null;
 
         if (
           profile?.membership &&
@@ -216,6 +203,31 @@ export default function Home() {
             membership_tier: profile.membership_tier,
           });
         }
+      }
+
+      const allowDemo = canSeeDemoStudios(session?.user, profile);
+
+      let studiosQuery = supabase
+        .from('studios')
+        .select('*')
+        .order('avg_rating', { ascending: false });
+
+      if (!allowDemo) {
+        studiosQuery = studiosQuery.or('is_demo.is.null,is_demo.eq.false');
+      }
+
+      const studiosRes = await studiosQuery;
+      if (studiosRes.data) setStudios(studiosRes.data);
+
+      if (promosRes.data) {
+        const now = new Date();
+        const grouped = {};
+        promosRes.data.forEach((p) => {
+          if (!isPromotionCurrentlyValid(p, now)) return;
+          if (!grouped[p.studio_id]) grouped[p.studio_id] = [];
+          grouped[p.studio_id].push(p);
+        });
+        setPromosByStudioId(grouped);
       }
 
       setLoading(false);

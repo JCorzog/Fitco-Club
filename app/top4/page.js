@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
+import { canSeeDemoStudios } from '../../lib/monetization';
 import { useOrzaLang, UI_COPY } from '../../lib/i18n';
 import {
   generateTop4StoryBlob as generateEditorialTop4Blob,
@@ -61,13 +62,17 @@ export default function Top4Page() {
       data: { session },
     } = await supabase.auth.getSession();
 
+    let profile = null;
+
     if (session?.user) {
       setUserId(session.user.id);
-      const { data: profile } = await supabase
+      const { data: profileData } = await supabase
         .from('profiles')
-        .select('top4, name')
+        .select('id, email, role, top4, name')
         .eq('id', session.user.id)
         .single();
+
+      profile = profileData || null;
 
       if (profile?.name) {
         setUserName(profile.name);
@@ -96,7 +101,14 @@ export default function Top4Page() {
       return;
     }
 
-    const { data } = await supabase.from('studios').select('*').in('id', saved);
+    const allowDemo = canSeeDemoStudios(session?.user, profile);
+
+    let studiosQuery = supabase.from('studios').select('*').in('id', saved);
+    if (!allowDemo) {
+      studiosQuery = studiosQuery.or('is_demo.is.null,is_demo.eq.false');
+    }
+
+    const { data } = await studiosQuery;
 
     if (data) {
       const ordered = saved

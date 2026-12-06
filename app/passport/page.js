@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
+import { canSeeDemoStudios } from '../../lib/monetization';
 import { useOrzaLang, UI_COPY } from '../../lib/i18n';
 import {
   Compass,
@@ -43,21 +44,20 @@ export default function PassportPage() {
   async function loadPassport() {
     setLoading(true);
 
-    // Obtener conteo real de estudios (excluyendo estudios demo)
-    const { count: realStudiosCount } = await supabase
-      .from('studios')
-      .select('id', { count: 'exact', head: true })
-      .or('is_demo.is.null,is_demo.eq.false');
-
-    if (typeof realStudiosCount === 'number' && realStudiosCount > 0) {
-      setTotalRealStudios(realStudiosCount);
-    }
-
     const {
       data: { session },
     } = await supabase.auth.getSession();
 
     if (!session?.user) {
+      const { count: realStudiosCount } = await supabase
+        .from('studios')
+        .select('id', { count: 'exact', head: true })
+        .or('is_demo.is.null,is_demo.eq.false');
+
+      if (typeof realStudiosCount === 'number' && realStudiosCount > 0) {
+        setTotalRealStudios(realStudiosCount);
+      }
+
       setUserId(null);
       setUserRole('user');
       setGroupedStudios([]);
@@ -72,12 +72,27 @@ export default function PassportPage() {
     // 1. Leer perfil (rol y migración silenciosa si había sellos viejos)
     const { data: profile } = await supabase
       .from('profiles')
-      .select('passport, role')
+      .select('id, email, passport, role')
       .eq('id', uid)
       .single();
 
     const currentRole = profile?.role || 'user';
     setUserRole(currentRole);
+
+    const allowDemo = canSeeDemoStudios(session.user, profile);
+
+    // Obtener conteo de estudios (excluyendo is_demo = true para usuarios regulares)
+    let studiosCountQuery = supabase
+      .from('studios')
+      .select('id', { count: 'exact', head: true });
+    if (!allowDemo) {
+      studiosCountQuery = studiosCountQuery.or('is_demo.is.null,is_demo.eq.false');
+    }
+    const { count: visibleStudiosCount } = await studiosCountQuery;
+
+    if (typeof visibleStudiosCount === 'number' && visibleStudiosCount > 0) {
+      setTotalRealStudios(visibleStudiosCount);
+    }
 
     if (profile && Array.isArray(profile.passport) && profile.passport.length > 0) {
       const legacyRows = profile.passport.map((studioId) => ({
@@ -129,11 +144,10 @@ export default function PassportPage() {
       return;
     }
 
-    // Para usuarios reales, ignorar entradas ligadas a estudios ficticios (is_demo = true)
-    const validEntries =
-      currentRole === 'demo_user'
-        ? entries
-        : entries.filter((e) => e.studios && !e.studios.is_demo);
+    // Para usuarios sin acceso demo, ignorar entradas ligadas a estudios ficticios (is_demo = true)
+    const validEntries = allowDemo
+      ? entries.filter((e) => Boolean(e.studios))
+      : entries.filter((e) => e.studios && !e.studios.is_demo);
 
     setTotalVisits(validEntries.length);
 
