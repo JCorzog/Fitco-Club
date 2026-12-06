@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
 import {
+  canSeeDemoStudios,
   getEffectivePlanTier,
   getPlanSortWeight,
   isPromotionCurrentlyValid,
@@ -79,6 +80,7 @@ export default function VisitantesPage() {
   const [studios, setStudios] = useState([]);
   const [promosByStudioId, setPromosByStudioId] = useState({});
   const [reviewCountsByStudioId, setReviewCountsByStudioId] = useState({});
+  const [allowDemoStudios, setAllowDemoStudios] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const [zoneBucket, setZoneBucket] = useState('all');
@@ -87,12 +89,8 @@ export default function VisitantesPage() {
 
   useEffect(() => {
     async function loadVisitorGuide() {
-      const [studiosRes, promosRes, reviewsRes] = await Promise.all([
-        supabase
-          .from('studios')
-          .select('*')
-          .or('is_demo.is.null,is_demo.eq.false')
-          .order('avg_rating', { ascending: false }),
+      const [sessionRes, promosRes, reviewsRes] = await Promise.all([
+        supabase.auth.getSession(),
         supabase
           .from('studio_promotions')
           .select('*')
@@ -100,6 +98,32 @@ export default function VisitantesPage() {
           .order('created_at', { ascending: false }),
         supabase.from('reviews').select('studio_id'),
       ]);
+
+      const session = sessionRes?.data?.session;
+      let profile = null;
+
+      if (session?.user) {
+        const { data: profileData } = await supabase
+          .from('profiles')
+          .select('id, email, role')
+          .eq('id', session.user.id)
+          .single();
+        profile = profileData || null;
+      }
+
+      const allowDemo = canSeeDemoStudios(session?.user, profile);
+      setAllowDemoStudios(allowDemo);
+
+      let studiosQuery = supabase
+        .from('studios')
+        .select('*')
+        .order('avg_rating', { ascending: false });
+
+      if (!allowDemo) {
+        studiosQuery = studiosQuery.or('is_demo.is.null,is_demo.eq.false');
+      }
+
+      const studiosRes = await studiosQuery;
 
       const now = new Date();
       const promoMap = {};
@@ -134,11 +158,16 @@ export default function VisitantesPage() {
       reviewCount: reviewCountsByStudioId[s.id] || 0,
     }))
     .filter((s) => {
-      if (!s.visitorBucket) return false;
+      const isVisibleDemo = Boolean(allowDemoStudios && s.is_demo);
+      if (s.is_demo && !allowDemoStudios) return false;
+
+      if (!s.visitorBucket && !(isVisibleDemo && zoneBucket === 'all')) {
+        return false;
+      }
 
       const hasDropin = s.dropin_price !== null && s.dropin_price !== undefined;
       const hasPromo = s.activePromos.length > 0;
-      if (!hasDropin && !hasPromo) return false;
+      if (!hasDropin && !hasPromo && !isVisibleDemo) return false;
 
       if (zoneBucket !== 'all' && s.visitorBucket !== zoneBucket) return false;
       if (onlyDirectBooking && !normalizeExternalUrl(s.dropin_url)) return false;

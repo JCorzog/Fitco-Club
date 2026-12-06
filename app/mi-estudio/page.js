@@ -6,6 +6,10 @@ import { supabase } from '../../lib/supabase';
 import {
   PLAN_TIERS,
   WELLHUB_OPTIONS,
+  TOTALPASS_OPTIONS,
+  FITPASS_OPTIONS,
+  DEMO_STUDIO_SLUG,
+  canSeeDemoStudios,
   getEffectivePlanTier,
   normalizeInstagramHandle,
   normalizeVibesList,
@@ -34,9 +38,6 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 
-const TOTALPASS_OPTIONS = ['No', 'TP2', 'TP3', 'TP4'];
-const FITPASS_OPTIONS = ['', 'Classic', 'Pro'];
-
 function getCdmxCurrentMonth() {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Mexico_City',
@@ -51,6 +52,7 @@ function getCdmxCurrentMonth() {
 export default function MyStudioPortalPage() {
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState(null);
+  const [isAdminUser, setIsAdminUser] = useState(false);
   const [ownedStudios, setOwnedStudios] = useState([]);
   const [selectedStudioId, setSelectedStudioId] = useState('');
   const [activeTab, setActiveTab] = useState('operacion'); // 'operacion' | 'coaches' | 'promociones'
@@ -254,15 +256,57 @@ export default function MyStudioPortalPage() {
 
     setUserId(session.user.id);
 
-    const { data: studiosData } = await supabase
-      .from('studios')
-      .select(
-        'id, name, slug, zone, style_vibe, monthly_rewards, owner_id, plan_tier, plan_status, plan_expires_at, featured_until, dropin_price, dropin_currency, dropin_url, dropin_notes, image_url, logo_url, website_url, booking_window, cancellation_policy, equipment_required, equipment_details, pet_friendly, wellhub_tier, wellhub_rules, totalpass_tier, totalpass_rules, fitpass_accepted, fitpass_tier, fitpass_rules'
-      )
-      .eq('owner_id', session.user.id)
-      .order('name', { ascending: true });
+    const STUDIO_PORTAL_COLUMNS =
+      'id, name, slug, zone, is_demo, style_vibe, monthly_rewards, owner_id, plan_tier, plan_status, plan_expires_at, featured_until, dropin_price, dropin_currency, dropin_url, dropin_notes, image_url, logo_url, website_url, booking_window, cancellation_policy, equipment_required, equipment_details, pet_friendly, wellhub_tier, wellhub_rules, totalpass_tier, totalpass_rules, fitpass_accepted, fitpass_tier, fitpass_rules';
 
-    const list = studiosData || [];
+    const [profileRes, ownedStudiosRes] = await Promise.all([
+      supabase
+        .from('profiles')
+        .select('id, email, role')
+        .eq('id', session.user.id)
+        .single(),
+      supabase
+        .from('studios')
+        .select(STUDIO_PORTAL_COLUMNS)
+        .eq('owner_id', session.user.id)
+        .order('name', { ascending: true }),
+    ]);
+
+    const profile = profileRes.data || null;
+    const role = String(profile?.role || '').trim().toLowerCase();
+    const isAdmin = role === 'admin_1' || role === 'admin';
+    setIsAdminUser(isAdmin);
+
+    const allowDemo = canSeeDemoStudios(session.user, profile);
+    const email = String(session.user.email || profile?.email || '')
+      .trim()
+      .toLowerCase();
+    const canManageDemoStudio =
+      allowDemo &&
+      (isAdmin ||
+        role === 'demo_studio' ||
+        email === 'demo.studio@orzaguide.com' ||
+        session.user.id === 'd8ce60fb-33ff-400b-99e8-16fbd782a5b3');
+
+    let list = (ownedStudiosRes.data || []).filter(
+      (s) => allowDemo || !s.is_demo
+    );
+
+    if (
+      canManageDemoStudio &&
+      !list.some((s) => s.slug === DEMO_STUDIO_SLUG || s.is_demo)
+    ) {
+      const { data: demoStudio } = await supabase
+        .from('studios')
+        .select(STUDIO_PORTAL_COLUMNS)
+        .eq('slug', DEMO_STUDIO_SLUG)
+        .maybeSingle();
+
+      if (demoStudio) {
+        list = [...list, demoStudio];
+      }
+    }
+
     setOwnedStudios(list);
 
     if (list.length > 0) {
@@ -374,11 +418,16 @@ export default function MyStudioPortalPage() {
     setSaving(true);
     setSavedNotice(false);
 
-    const { error } = await supabase
+    let updateQuery = supabase
       .from('studios')
       .update(payload)
-      .eq('id', activeStudio.id)
-      .eq('owner_id', userId);
+      .eq('id', activeStudio.id);
+
+    if (!isAdminUser) {
+      updateQuery = updateQuery.eq('owner_id', userId);
+    }
+
+    const { error } = await updateQuery;
 
     setSaving(false);
 
@@ -1103,7 +1152,7 @@ export default function MyStudioPortalPage() {
                 type="text"
                 value={wellhubRulesDraft}
                 onChange={(e) => setWellhubRulesDraft(e.target.value)}
-                placeholder="Reglas Wellhub (ej. 1 clase por día, horarios...)"
+                placeholder="Reglas Wellhub (ej. reserva previa, horarios, restricciones...)"
                 className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-navy/10 text-xs text-navy outline-none"
               />
             </div>

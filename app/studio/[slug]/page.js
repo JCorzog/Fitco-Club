@@ -4,8 +4,10 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '../../../lib/supabase';
+import { useOrzaLang, UI_COPY } from '../../../lib/i18n';
 import {
   PLAN_TIERS,
+  canSeeDemoStudios,
   getEffectivePlanTier,
   formatDropinPrice,
   normalizeExternalUrl,
@@ -193,6 +195,8 @@ function CoachAvatar({ coach }) {
 
 export default function StudioDetail() {
   const { slug } = useParams();
+  const { lang } = useOrzaLang();
+  const studioCopy = UI_COPY[lang]?.studio || UI_COPY.es.studio;
   const [studio, setStudio] = useState(null);
   const [reviews, setReviews] = useState([]);
   const [coaches, setCoaches] = useState([]);
@@ -301,8 +305,6 @@ export default function StudioDetail() {
       .single();
 
     if (studioData) {
-      setStudio(studioData);
-
       let savedTop4 = JSON.parse(localStorage.getItem('fitco_top4') || '[]');
 
       const [sessionRes, reviewsRes, coachesRes, promosRes] = await Promise.all([
@@ -330,14 +332,27 @@ export default function StudioDetail() {
       ]);
 
       const session = sessionRes?.data?.session;
+      let profile = null;
+
+      if (session?.user) {
+        const { data: profileData } = await supabase
+          .from('profiles')
+          .select('id, email, top4, name, role, membership, membership_tier')
+          .eq('id', session.user.id)
+          .single();
+        profile = profileData || null;
+      }
+
+      if (studioData.is_demo && !canSeeDemoStudios(session?.user, profile)) {
+        setStudio(null);
+        setLoading(false);
+        return;
+      }
+
+      setStudio(studioData);
 
       if (session?.user) {
         setUserId(session.user.id);
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('top4, name, role, membership, membership_tier')
-          .eq('id', session.user.id)
-          .single();
 
         if (profile) {
           setUserRole(profile.role || 'user');
@@ -708,6 +723,22 @@ export default function StudioDetail() {
   const hasWellhub = studio.wellhub_tier && studio.wellhub_tier !== 'No';
   const hasTotalPass = studio.totalpass_tier && studio.totalpass_tier !== 'No';
   const hasFitpass = Boolean(studio.fitpass_accepted);
+
+  const wellhubRuleText =
+    hasWellhub && studio.wellhub_rules ? String(studio.wellhub_rules).trim() : '';
+  const totalpassRuleText =
+    hasTotalPass && studio.totalpass_rules
+      ? String(studio.totalpass_rules).trim()
+      : '';
+  const fitpassRuleText =
+    hasFitpass && studio.fitpass_rules ? String(studio.fitpass_rules).trim() : '';
+  const membershipNotesText = studio.membership_notes
+    ? String(studio.membership_notes).trim()
+    : '';
+  const acceptsAnyMembership = hasWellhub || hasTotalPass || hasFitpass;
+  const hasCustomMembershipRule = Boolean(
+    wellhubRuleText || totalpassRuleText || fitpassRuleText || membershipNotesText
+  );
 
   const rewardTiers = Array.isArray(studio.monthly_rewards)
     ? [...studio.monthly_rewards].sort(
@@ -1242,9 +1273,9 @@ export default function StudioDetail() {
                   </span>
                 )}
               </div>
-              {studio.wellhub_rules && (
+              {wellhubRuleText && (
                 <p className="text-navy/70 leading-relaxed">
-                  {studio.wellhub_rules}
+                  {wellhubRuleText}
                 </p>
               )}
             </div>
@@ -1263,9 +1294,9 @@ export default function StudioDetail() {
                   </span>
                 )}
               </div>
-              {studio.totalpass_rules && (
+              {totalpassRuleText && (
                 <p className="text-navy/70 leading-relaxed">
-                  {studio.totalpass_rules}
+                  {totalpassRuleText}
                 </p>
               )}
             </div>
@@ -1284,13 +1315,25 @@ export default function StudioDetail() {
                   </span>
                 )}
               </div>
-              {studio.fitpass_rules && (
+              {fitpassRuleText && (
                 <p className="text-navy/70 leading-relaxed">
-                  {studio.fitpass_rules}
+                  {fitpassRuleText}
                 </p>
               )}
             </div>
           </div>
+
+          {membershipNotesText && (
+            <p className="mt-3 text-xs text-navy/75 leading-relaxed bg-cream/70 p-3 rounded-xl">
+              {membershipNotesText}
+            </p>
+          )}
+
+          {acceptsAnyMembership && !hasCustomMembershipRule && (
+            <p className="mt-3 text-[11px] text-navy/65 leading-relaxed bg-cream/60 px-3 py-2.5 rounded-xl border border-navy/5">
+              {studioCopy.membershipAllowanceNotice}
+            </p>
+          )}
 
           <div className="mt-4 pt-3 border-t border-navy/10 space-y-2 text-xs text-navy/75">
             {studio.booking_window && (
