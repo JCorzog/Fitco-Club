@@ -20,6 +20,7 @@ import {
   Check,
   ExternalLink,
   Tag,
+  Lock,
 } from 'lucide-react';
 
 function resolveNewsCategory(item) {
@@ -40,6 +41,7 @@ export default function SpotNewsPage() {
 
   const [items, setItems] = useState([]);
   const [studiosById, setStudiosById] = useState({});
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [activeTab, setActiveTab] = useState('promo_drop'); // 'promo_drop' | 'recovery_blog'
   const [loading, setLoading] = useState(true);
   const [copiedCode, setCopiedCode] = useState(null);
@@ -51,6 +53,8 @@ export default function SpotNewsPage() {
       const {
         data: { session },
       } = await supabase.auth.getSession();
+
+      setIsAuthenticated(Boolean(session?.user));
 
       let profile = null;
       if (session?.user) {
@@ -374,34 +378,52 @@ export default function SpotNewsPage() {
                     </div>
                   )}
 
-                  {/* Código promocional (copiable) */}
-                  {promoCode && (
-                    <div className="flex items-center justify-between gap-2 bg-cream px-3 py-2 rounded-xl border border-coral/25">
-                      <div>
-                        <p className="text-[9px] uppercase tracking-wider text-navy/50 font-bold">
-                          {t.codeLabel}
-                        </p>
-                        <p className="text-xs font-mono font-bold text-navy tracking-wider">
-                          {promoCode}
-                        </p>
+                  {/* Código promocional (bloqueado con candado para visitantes sin sesión) */}
+                  {promoCode &&
+                    (isAuthenticated ? (
+                      <div className="flex items-center justify-between gap-2 bg-cream px-3 py-2 rounded-xl border border-coral/25">
+                        <div>
+                          <p className="text-[9px] uppercase tracking-wider text-navy/50 font-bold">
+                            {t.codeLabel}
+                          </p>
+                          <p className="text-xs font-mono font-bold text-navy tracking-wider">
+                            {promoCode}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyCode(promoCode)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-navy text-cream text-[11px] font-semibold hover:bg-coral transition shrink-0"
+                        >
+                          {copiedCode === promoCode ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" /> {t.copied}
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" /> {t.copy}
+                            </>
+                          )}
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleCopyCode(promoCode)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-navy text-cream text-[11px] font-semibold hover:bg-coral transition shrink-0"
-                      >
-                        {copiedCode === promoCode ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" /> {t.copied}
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5" /> {t.copy}
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  )}
+                    ) : (
+                      <div className="bg-navy text-cream px-3.5 py-3 rounded-xl border border-coral/35 space-y-2">
+                        <div className="flex items-center gap-2">
+                          <div className="w-7 h-7 rounded-lg bg-cream/15 text-coral flex items-center justify-center shrink-0">
+                            <Lock className="w-3.5 h-3.5" />
+                          </div>
+                          <p className="text-xs font-semibold leading-snug">
+                            {t.memberCodeTitle}
+                          </p>
+                        </div>
+                        <Link
+                          href="/perfil?next=/spot-news"
+                          className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-coral text-white text-[11px] font-semibold hover:opacity-95 transition"
+                        >
+                          <Lock className="w-3 h-3" /> {t.signInToUnlock}
+                        </Link>
+                      </div>
+                    ))}
 
                   {/* CTA externo o hacia el estudio */}
                   {(ctaUrl || studioSlug) && (
