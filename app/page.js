@@ -34,7 +34,6 @@ import {
   Sparkles,
   Globe,
   Zap,
-  Newspaper,
 } from 'lucide-react';
 
 const QUICK_DISCIPLINES = [
@@ -440,8 +439,8 @@ export default function Home() {
         </div>
       </header>
 
-      {/* Acceso discreto a Guía para Visitantes (y Spot News para cuentas demo/admin) */}
-      <div className="flex items-center gap-2 flex-wrap mb-3.5">
+      {/* Acceso discreto a Guía para Visitantes */}
+      <div className="flex items-center justify-between gap-2 mb-3.5">
         <Link
           href="/visitantes"
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-navy/10 text-[11px] font-medium text-navy/80 hover:border-coral hover:text-coral transition shadow-2xs"
@@ -450,16 +449,6 @@ export default function Home() {
           <span>{t.visitorsLink}</span>
           <span className="text-navy/40">· CDMX Drop-in →</span>
         </Link>
-
-        {allowDemoStudios && (
-          <Link
-            href="/spot-news"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-navy text-cream text-[11px] font-semibold hover:opacity-95 transition shadow-2xs"
-          >
-            <Newspaper className="w-3.5 h-3.5 text-coral" />
-            <span>{t.spotNewsLink}</span>
-          </Link>
-        )}
       </div>
 
       {/* Buscador */}
