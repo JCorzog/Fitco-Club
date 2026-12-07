@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
 import { PLAN_TIERS } from '../../lib/monetization';
+import OrzaBrandLink from '../../components/OrzaBrandLink';
 import {
   ArrowLeft,
   Shield,
@@ -718,12 +719,15 @@ export default function AdminPage() {
     <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-16">
       {/* Header */}
       <header className="mb-5">
-        <Link
-          href="/perfil"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-navy/60 mb-3"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" /> Volver a Perfil
-        </Link>
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <OrzaBrandLink variant="compact" />
+          <Link
+            href="/perfil"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-navy/60 hover:text-navy transition"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Volver a Perfil
+          </Link>
+        </div>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-coral text-[10px] font-bold uppercase tracking-[0.2em]">
             <Shield className="w-3.5 h-3.5" /> {ROLE_LABELS[myRole] || 'Admin'}

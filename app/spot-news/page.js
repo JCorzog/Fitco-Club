@@ -8,8 +8,9 @@ import {
   normalizeExternalUrl,
 } from '../../lib/monetization';
 import { useOrzaLang, UI_COPY } from '../../lib/i18n';
+import OrzaBrandLink from '../../components/OrzaBrandLink';
+import BottomNav from '../../components/BottomNav';
 import {
-  ArrowLeft,
   Newspaper,
   Sparkles,
   HeartPulse,
@@ -18,10 +19,6 @@ import {
   Copy,
   Check,
   ExternalLink,
-  Compass,
-  BookOpen,
-  Trophy,
-  User,
   Tag,
 } from 'lucide-react';
 
@@ -40,7 +37,6 @@ function resolveNewsCategory(item) {
 export default function SpotNewsPage() {
   const { lang, setLang } = useOrzaLang();
   const t = UI_COPY[lang]?.spotNews || UI_COPY.es.spotNews;
-  const navCopy = UI_COPY[lang]?.nav || UI_COPY.es.nav;
 
   const [items, setItems] = useState([]);
   const [studiosById, setStudiosById] = useState({});
@@ -154,12 +150,7 @@ export default function SpotNewsPage() {
       {/* Header Editorial + Selector ES / EN */}
       <header className="mb-5">
         <div className="flex items-center justify-between gap-2 mb-3">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-navy/65 hover:text-navy transition"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> {t.backExplore}
-          </Link>
+          <OrzaBrandLink variant="compact" />
 
           <div className="inline-flex rounded-full bg-white border border-navy/15 p-0.5 text-[10px] font-bold shadow-2xs">
             <button
@@ -273,6 +264,9 @@ export default function SpotNewsPage() {
                     <img
                       src={coverSrc}
                       alt={item.title || 'Spot News'}
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
                       className="w-full h-full object-cover"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-navy/60 via-transparent to-transparent" />
@@ -439,26 +433,7 @@ export default function SpotNewsPage() {
       )}
 
       {/* Barra de Navegación Móvil */}
-      <nav className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur border-t border-navy/10">
-        <div className="max-w-md mx-auto flex justify-around py-3 text-[11px] font-medium text-navy/50">
-          <Link href="/" className="flex flex-col items-center gap-1">
-            <Compass className="w-5 h-5" />
-            {navCopy.explore}
-          </Link>
-          <Link href="/passport" className="flex flex-col items-center gap-1">
-            <BookOpen className="w-5 h-5" />
-            {navCopy.passport}
-          </Link>
-          <Link href="/top4" className="flex flex-col items-center gap-1">
-            <Trophy className="w-5 h-5" />
-            {navCopy.top4}
-          </Link>
-          <Link href="/perfil" className="flex flex-col items-center gap-1">
-            <User className="w-5 h-5" />
-            {navCopy.profile}
-          </Link>
-        </div>
-      </nav>
+      <BottomNav />
     </main>
   );
 }

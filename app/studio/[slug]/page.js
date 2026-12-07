@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { supabase } from '../../../lib/supabase';
 import { useOrzaLang, UI_COPY } from '../../../lib/i18n';
 import StudioLogo from '../../../components/StudioLogo';
+import BottomNav from '../../../components/BottomNav';
 import {
   PLAN_TIERS,
   canSeeDemoStudios,
@@ -932,7 +933,7 @@ export default function StudioDetail() {
     (selectedCoachId === '__other__' && coachName.trim().length > 0);
 
   return (
-    <main className="max-w-md mx-auto min-h-screen pb-16">
+    <main className="max-w-md mx-auto min-h-screen pb-24">
       {/* Portada Hero */}
       <div className="relative h-64 w-full bg-navy">
         <img
@@ -941,17 +942,42 @@ export default function StudioDetail() {
             getFallbackImage(studio.name, studio.disciplines, studio.classes)
           }
           alt={studio.name}
+          onError={(e) => {
+            const fallback = getFallbackImage(
+              studio.name,
+              studio.disciplines,
+              studio.classes
+            );
+            if (e.currentTarget.src !== fallback) {
+              e.currentTarget.src = fallback;
+            } else {
+              e.currentTarget.style.display = 'none';
+            }
+          }}
           className="w-full h-full object-cover"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-navy/90 via-navy/30 to-navy/30" />
 
-        {/* Botón Volver */}
+        {/* Botón Volver / Marca Orza hacia Home */}
         <Link
           href="/"
-          className="absolute top-5 left-4 flex items-center gap-1.5 bg-cream/95 backdrop-blur text-navy px-3 py-1.5 rounded-full text-xs font-medium shadow-sm"
+          className="absolute top-5 left-4 flex items-center gap-1.5 bg-cream/95 backdrop-blur text-navy px-3 py-1.5 rounded-full text-xs font-medium shadow-sm hover:bg-white transition"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          Explorar
+          <img
+            src="/orza-logo.png"
+            alt="Orza"
+            onError={(e) => {
+              e.currentTarget.style.display = 'none';
+            }}
+            className="w-4 h-4 object-contain grayscale contrast-200 brightness-50"
+          />
+          <span
+            className="font-semibold text-sm leading-none"
+            style={{ fontFamily: 'var(--font-serif), serif' }}
+          >
+            Orza
+          </span>
         </Link>
 
         {/* Rating y Exigencia */}
@@ -2169,6 +2195,8 @@ export default function StudioDetail() {
           </div>
         </div>
       )}
+
+      <BottomNav />
     </main>
   );
 }

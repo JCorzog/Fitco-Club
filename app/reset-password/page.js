@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '../../lib/supabase';
+import OrzaBrandLink from '../../components/OrzaBrandLink';
 
 export default function ResetPasswordPage() {
   const router = useRouter();
@@ -44,6 +45,7 @@ export default function ResetPasswordPage() {
         onSubmit={handleUpdatePassword}
         className="w-full max-w-md bg-white p-6 rounded-xl shadow space-y-4"
       >
+        <OrzaBrandLink variant="compact" />
         <h1 className="text-xl font-bold">Nueva contraseña</h1>
 
         {success ? (
