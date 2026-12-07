@@ -5,6 +5,9 @@ import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
 import {
   canSeeDemoStudios,
+  isOrzaDemoStudio,
+  getCdmxWeekStart,
+  getLastMinuteSpotsInfo,
   getEffectivePlanTier,
   getPlanSortWeight,
   isPromotionCurrentlyValid,
@@ -29,6 +32,7 @@ import {
   PawPrint,
   MessageSquare,
   Tag,
+  Zap,
 } from 'lucide-react';
 
 const VISITOR_ZONE_FILTERS = [
@@ -79,6 +83,8 @@ export default function VisitantesPage() {
 
   const [studios, setStudios] = useState([]);
   const [promosByStudioId, setPromosByStudioId] = useState({});
+  const [lastMinuteByStudioId, setLastMinuteByStudioId] = useState({});
+  const [lastMinuteClaims, setLastMinuteClaims] = useState([]);
   const [reviewCountsByStudioId, setReviewCountsByStudioId] = useState({});
   const [allowDemoStudios, setAllowDemoStudios] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -124,15 +130,51 @@ export default function VisitantesPage() {
       }
 
       const studiosRes = await studiosQuery;
+      const loadedStudios = studiosRes.data || [];
+      setStudios(loadedStudios);
+
+      const demoStudioIds = new Set(
+        loadedStudios.filter((s) => isOrzaDemoStudio(s)).map((s) => s.id)
+      );
 
       const now = new Date();
       const promoMap = {};
+      const lastMinuteMap = {};
+      const lastMinutePromoIds = [];
+
       (promosRes.data || []).forEach((p) => {
         if (!isPromotionCurrentlyValid(p, now)) return;
+
+        if (p.type === 'last_minute') {
+          if (allowDemo && demoStudioIds.has(p.studio_id)) {
+            if (!lastMinuteMap[p.studio_id]) {
+              lastMinuteMap[p.studio_id] = p;
+              lastMinutePromoIds.push(p.id);
+            }
+            if (!promoMap[p.studio_id]) promoMap[p.studio_id] = [];
+            promoMap[p.studio_id].push(p);
+          }
+          return;
+        }
+
         if (!promoMap[p.studio_id]) promoMap[p.studio_id] = [];
         promoMap[p.studio_id].push(p);
       });
       setPromosByStudioId(promoMap);
+      setLastMinuteByStudioId(lastMinuteMap);
+
+      if (allowDemo && lastMinutePromoIds.length > 0) {
+        const weekStartIso = getCdmxWeekStart(now).toISOString();
+        const { data: lmClaims } = await supabase
+          .from('promotion_claims')
+          .select('id, promotion_id, studio_id, status, claimed_at, expires_at')
+          .in('promotion_id', lastMinutePromoIds)
+          .in('status', ['claimed', 'redeemed'])
+          .gte('claimed_at', weekStartIso);
+        setLastMinuteClaims(lmClaims || []);
+      } else {
+        setLastMinuteClaims([]);
+      }
 
       const revCounts = {};
       (reviewsRes.data || []).forEach((r) => {
@@ -141,9 +183,6 @@ export default function VisitantesPage() {
       });
       setReviewCountsByStudioId(revCounts);
 
-      if (studiosRes.data) {
-        setStudios(studiosRes.data);
-      }
       setLoading(false);
     }
 
@@ -305,7 +344,15 @@ export default function VisitantesPage() {
               studio.dropin_currency || 'MXN'
             );
             const directBookingUrl = normalizeExternalUrl(studio.dropin_url);
-            const topPromo = studio.activePromos[0] || null;
+            const lastMinutePromo =
+              allowDemoStudios && isOrzaDemoStudio(studio)
+                ? lastMinuteByStudioId[studio.id] || null
+                : null;
+            const lastMinuteSpots = lastMinutePromo
+              ? getLastMinuteSpotsInfo(lastMinutePromo, lastMinuteClaims)
+              : null;
+            const topPromo =
+              studio.activePromos.find((p) => p.type !== 'last_minute') || null;
 
             return (
               <article
@@ -335,7 +382,7 @@ export default function VisitantesPage() {
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-navy/80 via-navy/20 to-transparent" />
 
-                  <div className="absolute top-3 left-3 flex items-center gap-1.5">
+                  <div className="absolute top-3 left-3 flex items-center gap-1.5 flex-wrap">
                     {effectivePlan !== 'free' && (
                       <span
                         className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider shadow-sm ${
@@ -350,6 +397,13 @@ export default function VisitantesPage() {
                           <BadgeCheck className="w-3 h-3 text-coral" />
                         )}
                         {effectivePlan === 'featured' ? t.featured : t.partner}
+                      </span>
+                    )}
+                    {lastMinutePromo && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-coral text-white text-[10px] font-bold uppercase tracking-wider shadow-sm">
+                        <Zap className="w-3 h-3" />
+                        {t.lastMinuteBadge} ·{' '}
+                        {lastMinutePromo.discount_label || '25% OFF'}
                       </span>
                     )}
                   </div>
@@ -403,6 +457,46 @@ export default function VisitantesPage() {
                     <p className="text-xs text-navy/75 leading-relaxed">
                       {studio.dropin_notes}
                     </p>
+                  )}
+
+                  {/* Bloque Last Minute (exclusivo Orza Demo Studio + demo/admin) */}
+                  {lastMinutePromo && lastMinuteSpots && (
+                    <div className="p-3 rounded-xl bg-coral/10 border border-coral/25 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-coral">
+                          <Zap className="w-3 h-3 shrink-0" />
+                          {t.lastMinuteBadge} ·{' '}
+                          {lastMinutePromo.discount_label || '25% OFF'}
+                        </span>
+                        <span className="text-[10px] font-bold text-navy whitespace-nowrap">
+                          {lastMinuteSpots.isSoldOut
+                            ? t.lastMinuteSoldOut
+                            : t.lastMinuteSpotsLeft
+                                .replace(
+                                  '{remaining}',
+                                  String(lastMinuteSpots.remainingSpots)
+                                )
+                                .replace(
+                                  '{cap}',
+                                  String(lastMinuteSpots.weeklyCap)
+                                )}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-navy/75 leading-snug">
+                        {lastMinutePromo.terms || t.lastMinuteRule}
+                      </p>
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <span className="text-[11px] font-mono font-bold text-navy">
+                          {lastMinutePromo.coupon_code || 'ORZALAST25'}
+                        </span>
+                        <Link
+                          href={`/studio/${studio.slug}`}
+                          className="text-[11px] font-bold text-coral underline shrink-0"
+                        >
+                          {t.lastMinuteCta}
+                        </Link>
+                      </div>
+                    </div>
                   )}
 
                   {/* Promoción activa */}

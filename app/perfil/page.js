@@ -7,6 +7,8 @@ import { supabase } from '../../lib/supabase';
 import {
   USER_SELECTABLE_TIERS_BY_APP,
   canSeeDemoStudios,
+  isClaimExpired,
+  formatExpirationCountdown,
   getEffectivePlanTier,
 } from '../../lib/monetization';
 import {
@@ -39,6 +41,9 @@ import {
   Loader2,
   Layers,
   Tag,
+  Clock,
+  Zap,
+  Newspaper,
 } from 'lucide-react';
 
 const MEMBERSHIPS = ['Wellhub', 'TotalPass', 'Fitpass', 'Directo / Varias'];
@@ -100,10 +105,12 @@ export default function PerfilPage() {
 
   const [saved, setSaved] = useState(false);
 
-  // Mis cupones (promotion_claims) + Cortesías Embajador
+  // Mis cupones (promotion_claims) + Cortesías Embajador + Acceso Spot News demo
   const [promotionClaims, setPromotionClaims] = useState([]);
   const [vouchers, setVouchers] = useState([]);
   const [copiedCode, setCopiedCode] = useState(null);
+  const [allowDemoAccess, setAllowDemoAccess] = useState(false);
+  const [nowTick, setNowTick] = useState(() => new Date());
 
   // Estado Demo User (Check-in simulado is_demo = true)
   const [demoStudios, setDemoStudios] = useState([]);
@@ -153,6 +160,7 @@ export default function PerfilPage() {
             status,
             claimed_at,
             redeemed_at,
+            expires_at,
             studio_promotions (
               id,
               title,
@@ -166,7 +174,8 @@ export default function PerfilPage() {
               id,
               name,
               slug,
-              zone
+              zone,
+              is_demo
             )
           `
           )
@@ -175,6 +184,7 @@ export default function PerfilPage() {
       ]);
 
       const allowDemo = canSeeDemoStudios(session.user, profileRes.data);
+      setAllowDemoAccess(allowDemo);
 
       let studiosCountQuery = supabase
         .from('studios')
@@ -276,7 +286,13 @@ export default function PerfilPage() {
         setOwnedTopPlan('free');
       }
 
-      setPromotionClaims(claimsRes.data || []);
+      const visibleClaims = (claimsRes.data || []).filter((c) => {
+        if (allowDemo) return true;
+        if (c.studio_promotions?.type === 'last_minute') return false;
+        if (c.studios?.is_demo) return false;
+        return true;
+      });
+      setPromotionClaims(visibleClaims);
 
       // Cortesías descubiertas si es Embajador o Admin 1
       if (currentRole === 'ambassador' || currentRole === 'admin_1') {
@@ -315,6 +331,7 @@ export default function PerfilPage() {
       }
 
       setUser(null);
+      setAllowDemoAccess(false);
       setPassportCount(0);
       setTotalVisitsCount(0);
       setTopPassportStudios([]);
@@ -330,6 +347,15 @@ export default function PerfilPage() {
   useEffect(() => {
     loadUserAndProfile();
   }, []);
+
+  useEffect(() => {
+    const hasExpiringClaims = promotionClaims.some(
+      (c) => c.status === 'claimed' && Boolean(c.expires_at)
+    );
+    if (!hasExpiringClaims) return undefined;
+    const timer = setInterval(() => setNowTick(new Date()), 30000);
+    return () => clearInterval(timer);
+  }, [promotionClaims]);
 
   function switchToLoginFromNotice() {
     setIsSignUp(false);
@@ -471,6 +497,7 @@ export default function PerfilPage() {
     setRole('user');
     setOwnedStudiosCount(0);
     setOwnedTopPlan('free');
+    setAllowDemoAccess(false);
     setPassportCount(0);
     setTotalVisitsCount(0);
     setTopPassportStudios([]);
@@ -810,6 +837,28 @@ export default function PerfilPage() {
             </Link>
           )}
 
+          {allowDemoAccess && (
+            <Link
+              href="/spot-news"
+              className="mb-4 flex items-center justify-between p-4 rounded-2xl bg-navy text-cream shadow-sm hover:opacity-95 transition"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-cream/15 text-coral flex items-center justify-center">
+                  <Newspaper className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider">
+                    Spot News
+                  </p>
+                  <p className="text-[11px] text-cream/75">
+                    Promos & Drops · Recovery & Salud
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-5 h-5 text-cream/60" />
+            </Link>
+          )}
+
           {role === 'demo_user' && (
             <div className="mb-4 bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-2.5">
               <div className="flex items-center gap-1.5 text-amber-800 text-[10px] font-bold uppercase tracking-wider">
@@ -978,22 +1027,38 @@ export default function PerfilPage() {
                 {promotionClaims.map((claim) => {
                   const promo = claim.studio_promotions;
                   const st = claim.studios;
+                  const isLastMinute = promo?.type === 'last_minute';
+                  const expiredByTime = isClaimExpired(claim, nowTick);
+                  const effectiveStatus = expiredByTime
+                    ? 'expired'
+                    : claim.status;
                   const statusMeta =
-                    CLAIM_STATUS_LABELS[claim.status] ||
+                    CLAIM_STATUS_LABELS[effectiveStatus] ||
                     CLAIM_STATUS_LABELS.claimed;
+                  const countdown = claim.expires_at
+                    ? formatExpirationCountdown(claim.expires_at, lang, nowTick)
+                    : null;
 
                   return (
                     <div
                       key={claim.id}
                       className={`p-3 rounded-xl border space-y-2 ${
-                        claim.status === 'redeemed' || claim.status === 'expired'
+                        effectiveStatus === 'redeemed' ||
+                        effectiveStatus === 'expired'
                           ? 'bg-cream/40 border-navy/5 opacity-75'
+                          : isLastMinute
+                          ? 'bg-coral/10 border-coral/25'
                           : 'bg-cream/80 border-navy/10'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
+                            {isLastMinute && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-navy text-cream">
+                                <Zap className="w-2.5 h-2.5 text-coral" /> Last Minute
+                              </span>
+                            )}
                             {promo?.discount_label && (
                               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-coral text-white">
                                 {promo.discount_label}
@@ -1019,6 +1084,27 @@ export default function PerfilPage() {
                         </div>
                       </div>
 
+                      {countdown && effectiveStatus !== 'redeemed' && (
+                        <div
+                          className={`flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg ${
+                            countdown.expired
+                              ? 'bg-coral/15 text-coral'
+                              : 'bg-white/90 text-navy border border-coral/20'
+                          }`}
+                        >
+                          <Clock className="w-3.5 h-3.5 text-coral shrink-0" />
+                          <span>
+                            {countdown.expired
+                              ? lang === 'en'
+                                ? `Expired at ${countdown.timeLabel} CDMX`
+                                : `Expiró a las ${countdown.timeLabel} CDMX`
+                              : lang === 'en'
+                              ? `Expires in ${countdown.remainingLabel} · ${countdown.timeLabel} CDMX`
+                              : `Expira en ${countdown.remainingLabel} · ${countdown.timeLabel} CDMX`}
+                          </span>
+                        </div>
+                      )}
+
                       {promo?.coupon_code && (
                         <div className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-lg border border-navy/10">
                           <span className="text-xs font-mono font-bold text-navy tracking-wider">
@@ -1042,7 +1128,13 @@ export default function PerfilPage() {
                         </div>
                       )}
 
-                      {promo?.valid_until && (
+                      {promo?.terms && isLastMinute && (
+                        <p className="text-[10px] text-navy/65 leading-snug">
+                          {promo.terms}
+                        </p>
+                      )}
+
+                      {promo?.valid_until && !claim.expires_at && (
                         <p className="text-[10px] text-navy/50">
                           Válido hasta{' '}
                           {new Date(promo.valid_until).toLocaleDateString(
