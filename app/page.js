@@ -9,6 +9,7 @@ import {
   isOrzaDemoStudio,
   getCdmxWeekStart,
   getLastMinuteSpotsInfo,
+  normalizeLastMinuteTerms,
   getEffectivePlanTier,
   getPlanSortWeight,
   isPromotionCurrentlyValid,
@@ -798,7 +799,10 @@ export default function Home() {
                         </span>
                       </div>
                       <p className="text-[11px] text-navy/75 leading-snug">
-                        {lastMinutePromo.terms || t.lastMinuteRule}
+                        {normalizeLastMinuteTerms(
+                          lastMinutePromo.terms,
+                          t.lastMinuteRule
+                        )}
                       </p>
                       <div className="flex items-center justify-between pt-0.5 text-[10px] font-semibold">
                         <span className="font-mono text-navy/80">

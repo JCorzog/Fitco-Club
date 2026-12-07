@@ -8,6 +8,8 @@ import {
   USER_SELECTABLE_TIERS_BY_APP,
   canSeeDemoStudios,
   isClaimExpired,
+  getClaimCooldownInfo,
+  normalizeLastMinuteTerms,
   formatExpirationCountdown,
   getEffectivePlanTier,
 } from '../../lib/monetization';
@@ -16,7 +18,7 @@ import {
   generateTop4StoryBlob,
   shareOrDownloadStoryBlob,
 } from '../../lib/storyCard';
-import { useOrzaLang } from '../../lib/i18n';
+import { useOrzaLang, UI_COPY } from '../../lib/i18n';
 import OrzaBrandLink from '../../components/OrzaBrandLink';
 import BottomNav from '../../components/BottomNav';
 import {
@@ -66,6 +68,8 @@ const CLAIM_STATUS_LABELS = {
 export default function PerfilPage() {
   const router = useRouter();
   const { lang } = useOrzaLang();
+  const profileCopy = UI_COPY[lang]?.profile || UI_COPY.es.profile;
+  const studioCopy = UI_COPY[lang]?.studio || UI_COPY.es.studio;
 
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -1054,6 +1058,10 @@ export default function PerfilPage() {
                   const countdown = claim.expires_at
                     ? formatExpirationCountdown(claim.expires_at, lang, nowTick)
                     : null;
+                  const cooldownInfo =
+                    isLastMinute && expiredByTime
+                      ? getClaimCooldownInfo(claim, nowTick)
+                      : null;
 
                   return (
                     <div
@@ -1085,6 +1093,11 @@ export default function PerfilPage() {
                             >
                               {statusMeta.label}
                             </span>
+                            {cooldownInfo?.active && (
+                              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                                {profileCopy.cooldownActiveBadge}
+                              </span>
+                            )}
                           </div>
                           <p className="text-xs font-bold text-navy mt-1 leading-snug">
                             {promo?.title || 'Promoción de estudio'}
@@ -1121,6 +1134,15 @@ export default function PerfilPage() {
                         </div>
                       )}
 
+                      {cooldownInfo?.active && (
+                        <p className="text-[10px] font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg leading-snug">
+                          {profileCopy.cooldownActiveNote.replace(
+                            '{remaining}',
+                            cooldownInfo.remainingLabel
+                          )}
+                        </p>
+                      )}
+
                       {promo?.coupon_code && (
                         <div className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-lg border border-navy/10">
                           <span className="text-xs font-mono font-bold text-navy tracking-wider">
@@ -1144,9 +1166,12 @@ export default function PerfilPage() {
                         </div>
                       )}
 
-                      {promo?.terms && isLastMinute && (
+                      {isLastMinute && (
                         <p className="text-[10px] text-navy/65 leading-snug">
-                          {promo.terms}
+                          {normalizeLastMinuteTerms(
+                            promo?.terms,
+                            studioCopy.lastMinuteRule
+                          )}
                         </p>
                       )}
 
