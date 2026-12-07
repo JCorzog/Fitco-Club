@@ -9,6 +9,12 @@ import StudioLogo from '../../../components/StudioLogo';
 import {
   PLAN_TIERS,
   canSeeDemoStudios,
+  isOrzaDemoStudio,
+  getCdmxWeekStart,
+  getLastMinuteSpotsInfo,
+  isClaimExpired,
+  buildLastMinuteExpiresAtIso,
+  formatExpirationCountdown,
   getEffectivePlanTier,
   formatDropinPrice,
   normalizeExternalUrl,
@@ -46,6 +52,7 @@ import {
   Tag,
   Instagram,
   AlertCircle,
+  Zap,
 } from 'lucide-react';
 
 const REVIEW_VIBE_TAGS = [
@@ -61,6 +68,7 @@ const PROMO_TYPE_LABELS = {
   coupon: 'Cupón',
   first_class: 'Primera clase',
   promo: 'Promoción',
+  last_minute: 'Last Minute',
 };
 
 function getDistanceInMeters(lat1, lon1, lat2, lon2) {
@@ -159,6 +167,9 @@ export default function StudioDetail() {
   const [coaches, setCoaches] = useState([]);
   const [promotions, setPromotions] = useState([]);
   const [userClaims, setUserClaims] = useState([]);
+  const [lastMinuteWeeklyClaims, setLastMinuteWeeklyClaims] = useState([]);
+  const [allowDemoStudios, setAllowDemoStudios] = useState(false);
+  const [nowTick, setNowTick] = useState(() => new Date());
   const [loading, setLoading] = useState(true);
 
   // Usuario y preferencias de membresía
@@ -215,7 +226,7 @@ export default function StudioDetail() {
     const [entriesRes, redemptionsRes, claimsRes] = await Promise.all([
       supabase
         .from('passport_entries')
-        .select('id, visited_date')
+        .select('id, visited_date, created_at')
         .eq('user_id', uid)
         .eq('studio_id', studioId),
       supabase
@@ -226,7 +237,7 @@ export default function StudioDetail() {
         .eq('reward_month', currentMonth),
       supabase
         .from('promotion_claims')
-        .select('id, promotion_id, status, claimed_at, redeemed_at')
+        .select('id, promotion_id, status, claimed_at, redeemed_at, expires_at')
         .eq('user_id', uid)
         .eq('studio_id', studioId),
     ]);
@@ -235,11 +246,15 @@ export default function StudioDetail() {
       setVisitCount(entriesRes.data.length);
       setVisitedToday(entriesRes.data.some((e) => e.visited_date === todayCdmx));
       setMonthVisits(
-        entriesRes.data.filter(
-          (e) =>
-            typeof e.visited_date === 'string' &&
-            e.visited_date.startsWith(currentMonth)
-        ).length
+        entriesRes.data.filter((e) => {
+          const dateRef =
+            typeof e.visited_date === 'string' && e.visited_date
+              ? e.visited_date
+              : typeof e.created_at === 'string'
+              ? e.created_at
+              : '';
+          return dateRef.startsWith(currentMonth);
+        }).length
       );
     }
 
@@ -300,12 +315,15 @@ export default function StudioDetail() {
         profile = profileData || null;
       }
 
-      if (studioData.is_demo && !canSeeDemoStudios(session?.user, profile)) {
+      const allowDemo = canSeeDemoStudios(session?.user, profile);
+
+      if (studioData.is_demo && !allowDemo) {
         setStudio(null);
         setLoading(false);
         return;
       }
 
+      setAllowDemoStudios(allowDemo);
       setStudio(studioData);
 
       if (session?.user) {
@@ -346,20 +364,63 @@ export default function StudioDetail() {
 
       if (promosRes.data) {
         const now = new Date();
+        const isDemoStudio = isOrzaDemoStudio(studioData);
         const validPromos = promosRes.data.filter((p) => {
           const startsOk = !p.valid_from || new Date(p.valid_from) <= now;
           const endsOk = !p.valid_until || new Date(p.valid_until) >= now;
-          return startsOk && endsOk;
+          if (!startsOk || !endsOk) return false;
+          if (p.type === 'last_minute' && !(allowDemo && isDemoStudio)) {
+            return false;
+          }
+          return true;
         });
         setPromotions(validPromos);
+
+        const lastMinuteIds = validPromos
+          .filter((p) => p.type === 'last_minute')
+          .map((p) => p.id);
+
+        if (allowDemo && isDemoStudio && lastMinuteIds.length > 0) {
+          const weekStartIso = getCdmxWeekStart(now).toISOString();
+          const { data: lmClaims } = await supabase
+            .from('promotion_claims')
+            .select('id, promotion_id, studio_id, status, claimed_at, expires_at')
+            .in('promotion_id', lastMinuteIds)
+            .in('status', ['claimed', 'redeemed'])
+            .gte('claimed_at', weekStartIso);
+          setLastMinuteWeeklyClaims(lmClaims || []);
+        } else {
+          setLastMinuteWeeklyClaims([]);
+        }
       }
     }
     setLoading(false);
   }
 
+  async function refreshLastMinuteWeeklyClaims(promoId) {
+    if (!promoId) return;
+    const weekStartIso = getCdmxWeekStart(new Date()).toISOString();
+    const { data: lmClaims } = await supabase
+      .from('promotion_claims')
+      .select('id, promotion_id, studio_id, status, claimed_at, expires_at')
+      .eq('promotion_id', promoId)
+      .in('status', ['claimed', 'redeemed'])
+      .gte('claimed_at', weekStartIso);
+    setLastMinuteWeeklyClaims(lmClaims || []);
+  }
+
   useEffect(() => {
     if (slug) loadData();
   }, [slug]);
+
+  useEffect(() => {
+    const hasExpiring = userClaims.some(
+      (c) => c.status === 'claimed' && Boolean(c.expires_at)
+    );
+    if (!hasExpiring) return undefined;
+    const timer = setInterval(() => setNowTick(new Date()), 30000);
+    return () => clearInterval(timer);
+  }, [userClaims]);
 
   async function insertDailyCheckIn() {
     if (!studio || !userId) return;
@@ -491,23 +552,72 @@ export default function StudioDetail() {
       return;
     }
 
+    const isLastMinute = promo.type === 'last_minute';
+    if (isLastMinute && !(allowDemoStudios && isOrzaDemoStudio(studio))) {
+      return;
+    }
+
+    const existingClaim =
+      userClaims.find((c) => c.promotion_id === promo.id) || null;
+    const existingExpired = isLastMinute && isClaimExpired(existingClaim);
+
+    if (isLastMinute) {
+      const spots = getLastMinuteSpotsInfo(promo, lastMinuteWeeklyClaims);
+      if (spots.isSoldOut && (!existingClaim || existingExpired)) {
+        alert(studioCopy.lastMinuteSoldOut);
+        return;
+      }
+    }
+
     setClaimingPromoId(promo.id);
-    const { data: created, error } = await supabase
-      .from('promotion_claims')
-      .insert({
+    const now = new Date();
+    const expiresAtIso = isLastMinute ? buildLastMinuteExpiresAtIso(now) : null;
+
+    let created = null;
+    let error = null;
+
+    if (isLastMinute && existingClaim && existingExpired) {
+      const updateRes = await supabase
+        .from('promotion_claims')
+        .update({
+          status: 'claimed',
+          claimed_at: now.toISOString(),
+          expires_at: expiresAtIso,
+          redeemed_at: null,
+        })
+        .eq('id', existingClaim.id)
+        .eq('user_id', userId)
+        .select('id, promotion_id, status, claimed_at, redeemed_at, expires_at')
+        .single();
+      created = updateRes.data;
+      error = updateRes.error;
+    } else {
+      const insertPayload = {
         promotion_id: promo.id,
         studio_id: studio.id,
         user_id: userId,
         status: 'claimed',
-      })
-      .select('id, promotion_id, status, claimed_at, redeemed_at')
-      .single();
+      };
+      if (expiresAtIso) {
+        insertPayload.expires_at = expiresAtIso;
+      }
+      const insertRes = await supabase
+        .from('promotion_claims')
+        .insert(insertPayload)
+        .select('id, promotion_id, status, claimed_at, redeemed_at, expires_at')
+        .single();
+      created = insertRes.data;
+      error = insertRes.error;
+    }
 
     setClaimingPromoId(null);
 
     if (error) {
       if (error.code === '23505') {
         await refreshUserStudioState(userId, studio.id);
+        if (isLastMinute) {
+          await refreshLastMinuteWeeklyClaims(promo.id);
+        }
       } else {
         alert('No se pudo reclamar la promoción: ' + error.message);
       }
@@ -515,9 +625,18 @@ export default function StudioDetail() {
     }
 
     if (created) {
-      setUserClaims((prev) => [created, ...prev]);
+      setUserClaims((prev) => [
+        created,
+        ...prev.filter((c) => c.id !== created.id),
+      ]);
+      if (isLastMinute) {
+        await refreshLastMinuteWeeklyClaims(promo.id);
+      }
     } else {
       await refreshUserStudioState(userId, studio.id);
+      if (isLastMinute) {
+        await refreshLastMinuteWeeklyClaims(promo.id);
+      }
     }
   }
 
@@ -698,9 +817,21 @@ export default function StudioDetail() {
   );
 
   const rewardTiers = Array.isArray(studio.monthly_rewards)
-    ? [...studio.monthly_rewards].sort(
-        (a, b) => Number(a.checkins) - Number(b.checkins)
-      )
+    ? studio.monthly_rewards
+        .map((item) => ({
+          checkins: Number(
+            item?.checkins ??
+              item?.threshold ??
+              item?.visits ??
+              item?.required_checkins ??
+              0
+          ),
+          reward: String(
+            item?.reward ?? item?.title ?? item?.benefit ?? item?.description ?? ''
+          ).trim(),
+        }))
+        .filter((item) => item.checkins > 0 && item.reward.length > 0)
+        .sort((a, b) => a.checkins - b.checkins)
     : [];
 
   const nextTarget =
@@ -718,6 +849,27 @@ export default function StudioDetail() {
     acc[claim.promotion_id] = claim;
     return acc;
   }, {});
+
+  const lastMinutePromo =
+    allowDemoStudios && isOrzaDemoStudio(studio)
+      ? promotions.find((p) => p.type === 'last_minute') || null
+      : null;
+  const lastMinuteSpots = lastMinutePromo
+    ? getLastMinuteSpotsInfo(lastMinutePromo, lastMinuteWeeklyClaims, nowTick)
+    : null;
+  const lastMinuteUserClaim = lastMinutePromo
+    ? claimsByPromoId[lastMinutePromo.id] || null
+    : null;
+  const lastMinuteUserClaimExpired = isClaimExpired(lastMinuteUserClaim, nowTick);
+  const lastMinuteHasActiveClaim = Boolean(
+    lastMinuteUserClaim &&
+      lastMinuteUserClaim.status === 'claimed' &&
+      !lastMinuteUserClaimExpired
+  );
+  const lastMinuteCountdown = lastMinuteUserClaim?.expires_at
+    ? formatExpirationCountdown(lastMinuteUserClaim.expires_at, lang, nowTick)
+    : null;
+  const regularPromotions = promotions.filter((p) => p.type !== 'last_minute');
 
   // Mapa de coaches por id para resolver nombres y estadísticas
   const coachesById = coaches.reduce((acc, c) => {
@@ -937,8 +1089,150 @@ export default function StudioDetail() {
           </section>
         )}
 
+        {/* Bloque Last Minute (exclusivo Orza Demo Studio + cuentas demo/admin) */}
+        {lastMinutePromo && lastMinuteSpots && (
+          <section className="bg-navy text-cream rounded-2xl p-4 border border-coral/40 shadow-sm space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[10px] uppercase tracking-[0.18em] text-coral font-bold flex items-center gap-1">
+                  <Zap className="w-3.5 h-3.5 shrink-0" />{' '}
+                  {studioCopy.lastMinuteEyebrow}
+                </p>
+                <h2
+                  className="text-2xl font-semibold leading-tight mt-0.5"
+                  style={{ fontFamily: 'var(--font-serif), serif' }}
+                >
+                  {lastMinutePromo.title || studioCopy.lastMinuteTitle}
+                </h2>
+              </div>
+              <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-coral text-white shrink-0">
+                {lastMinutePromo.discount_label || '25% OFF'}
+              </span>
+            </div>
+
+            {/* Contador semanal en tiempo real */}
+            <div className="bg-cream/10 rounded-xl p-3 space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-semibold">
+                <span>
+                  {lastMinuteSpots.isSoldOut
+                    ? studioCopy.lastMinuteSoldOut
+                    : studioCopy.lastMinuteSpotsLeft
+                        .replace(
+                          '{remaining}',
+                          String(lastMinuteSpots.remainingSpots)
+                        )
+                        .replace('{cap}', String(lastMinuteSpots.weeklyCap))}
+                </span>
+                <span className="text-[11px] text-cream/75">
+                  {lastMinuteSpots.remainingSpots}/{lastMinuteSpots.weeklyCap}
+                </span>
+              </div>
+              <div className="w-full h-1.5 bg-cream/15 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-coral rounded-full transition-all"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.round(
+                        (lastMinuteSpots.remainingSpots /
+                          Math.max(1, lastMinuteSpots.weeklyCap)) *
+                          100
+                      )
+                    )}%`,
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Regla visible de reserva 2–6 h */}
+            <p className="text-xs text-cream/85 leading-relaxed">
+              {lastMinutePromo.terms || studioCopy.lastMinuteRule}{' '}
+              <span className="text-cream/65">
+                {studioCopy.lastMinuteExpiresHint}
+              </span>
+            </p>
+
+            {lastMinuteHasActiveClaim ? (
+              <div className="space-y-2 pt-1">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-emerald-500/20 text-emerald-200 px-2.5 py-1 rounded-full">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    {studioCopy.lastMinuteClaimed}
+                  </span>
+                  {lastMinuteCountdown && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-coral">
+                      <Clock className="w-3.5 h-3.5" />
+                      {studioCopy.lastMinuteExpiresIn
+                        .replace('{remaining}', lastMinuteCountdown.remainingLabel)
+                        .replace('{time}', lastMinuteCountdown.timeLabel)}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 bg-cream text-navy px-3 py-2.5 rounded-xl">
+                  <div>
+                    <p className="text-[9px] uppercase tracking-wider text-navy/50 font-bold">
+                      {studioCopy.lastMinuteCodeLabel}
+                    </p>
+                    <p className="text-sm font-mono font-bold tracking-wider">
+                      {lastMinutePromo.coupon_code || 'ORZALAST25'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopyPromoCode(
+                        lastMinutePromo.coupon_code || 'ORZALAST25'
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-navy text-cream text-[11px] font-semibold hover:bg-coral transition shrink-0"
+                  >
+                    {copiedCode ===
+                    (lastMinutePromo.coupon_code || 'ORZALAST25') ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" /> {studioCopy.copied}
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" /> {studioCopy.copy}
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2 pt-1">
+                {lastMinuteUserClaimExpired && (
+                  <p className="text-[11px] text-amber-200">
+                    {studioCopy.lastMinuteExpiredNotice}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleClaimPromotion(lastMinutePromo)}
+                  disabled={
+                    claimingPromoId === lastMinutePromo.id ||
+                    lastMinuteSpots.isSoldOut
+                  }
+                  className="w-full flex items-center justify-center gap-1.5 py-3 rounded-xl bg-coral text-white text-xs font-semibold hover:opacity-95 transition disabled:opacity-50"
+                >
+                  {!userId && <Lock className="w-3.5 h-3.5" />}
+                  {claimingPromoId === lastMinutePromo.id
+                    ? studioCopy.lastMinuteClaiming
+                    : lastMinuteSpots.isSoldOut
+                    ? studioCopy.lastMinuteSoldOut
+                    : studioCopy.lastMinuteClaimBtn.replace(
+                        '{code}',
+                        lastMinutePromo.coupon_code || 'ORZALAST25'
+                      )}
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+
         {/* Promociones y Cupones Activos (studio_promotions + promotion_claims) */}
-        {promotions.length > 0 && (
+        {regularPromotions.length > 0 && (
           <section className="bg-white rounded-2xl p-4 border border-coral/25 shadow-sm space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
@@ -951,12 +1245,13 @@ export default function StudioDetail() {
                 </h2>
               </div>
               <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-coral/15 text-coral">
-                {promotions.length} {promotions.length === 1 ? 'activa' : 'activas'}
+                {regularPromotions.length}{' '}
+                {regularPromotions.length === 1 ? 'activa' : 'activas'}
               </span>
             </div>
 
             <div className="space-y-3">
-              {promotions.map((promo) => {
+              {regularPromotions.map((promo) => {
                 const claim = claimsByPromoId[promo.id] || null;
                 const isClaiming = claimingPromoId === promo.id;
                 const typeLabel = PROMO_TYPE_LABELS[promo.type] || 'Promoción';
@@ -1086,22 +1381,28 @@ export default function StudioDetail() {
                   className="text-lg font-semibold text-navy leading-none"
                   style={{ fontFamily: 'var(--font-serif), serif' }}
                 >
-                  Recompensas del mes
+                  {studioCopy.rewardsTitle}
                 </h2>
               </div>
-              <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-cream text-navy">
-                {userId ? `${monthVisits} check-ins este mes` : 'Meta mensual'}
+              <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-cream text-navy shrink-0">
+                {userId
+                  ? studioCopy.rewardsMonthVisits.replace(
+                      '{count}',
+                      String(monthVisits)
+                    )
+                  : studioCopy.rewardsMonthlyGoal}
               </span>
             </div>
 
             {userId && (
               <div>
-                <div className="flex justify-between text-[11px] text-navy/65 mb-1">
-                  <span>
-                    Siguiente meta: {nextTarget?.checkins} check-ins (
-                    {nextTarget?.reward})
+                <div className="flex justify-between gap-2 text-[11px] text-navy/65 mb-1">
+                  <span className="leading-snug">
+                    {studioCopy.rewardsNextTarget
+                      .replace('{checkins}', String(nextTarget?.checkins ?? 0))
+                      .replace('{reward}', String(nextTarget?.reward ?? ''))}
                   </span>
-                  <span className="font-semibold text-navy">
+                  <span className="font-semibold text-navy shrink-0">
                     {monthVisits}/{nextTarget?.checkins}
                   </span>
                 </div>
@@ -1127,16 +1428,19 @@ export default function StudioDetail() {
                   >
                     <div className="min-w-0">
                       <p className="text-[11px] font-semibold text-navy/55">
-                        {threshold} check-ins al mes
+                        {studioCopy.rewardsPerMonth.replace(
+                          '{checkins}',
+                          String(threshold)
+                        )}
                       </p>
-                      <p className="text-xs font-semibold text-navy truncate">
+                      <p className="text-xs font-semibold text-navy leading-snug">
                         {tier.reward}
                       </p>
                     </div>
 
                     {alreadyRedeemed ? (
                       <span className="text-[11px] font-semibold px-3 py-1.5 rounded-xl bg-navy/10 text-navy shrink-0">
-                        Canjeado ✓
+                        {studioCopy.rewardsRedeemed}
                       </span>
                     ) : unlocked ? (
                       <button
@@ -1145,14 +1449,17 @@ export default function StudioDetail() {
                         className="text-[11px] font-semibold px-3 py-1.5 rounded-xl bg-coral text-white hover:opacity-95 transition shrink-0 disabled:opacity-50"
                       >
                         {redeemingThreshold === threshold
-                          ? 'Canjeando...'
-                          : 'Canjear'}
+                          ? studioCopy.rewardsRedeeming
+                          : studioCopy.rewardsRedeem}
                       </button>
                     ) : (
                       <span className="text-[11px] font-medium px-2.5 py-1 rounded-lg bg-white text-navy/55 border border-navy/10 shrink-0">
                         {userId
-                          ? `Faltan ${Math.max(0, threshold - monthVisits)}`
-                          : 'Bloqueado'}
+                          ? studioCopy.rewardsMissing.replace(
+                              '{count}',
+                              String(Math.max(0, threshold - monthVisits))
+                            )
+                          : studioCopy.rewardsLocked}
                       </span>
                     )}
                   </div>

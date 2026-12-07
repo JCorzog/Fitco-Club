@@ -9,7 +9,10 @@ import {
   TOTALPASS_OPTIONS,
   FITPASS_OPTIONS,
   DEMO_STUDIO_SLUG,
+  LAST_MINUTE_DEFAULT_WEEKLY_CAP,
   canSeeDemoStudios,
+  isOrzaDemoStudio,
+  getLastMinuteSpotsInfo,
   getEffectivePlanTier,
   normalizeInstagramHandle,
   normalizeVibesList,
@@ -36,6 +39,7 @@ import {
   Mail,
   CheckCircle2,
   SlidersHorizontal,
+  Zap,
 } from 'lucide-react';
 
 function getCdmxCurrentMonth() {
@@ -53,6 +57,7 @@ export default function MyStudioPortalPage() {
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState(null);
   const [isAdminUser, setIsAdminUser] = useState(false);
+  const [allowDemoStudios, setAllowDemoStudios] = useState(false);
   const [ownedStudios, setOwnedStudios] = useState([]);
   const [selectedStudioId, setSelectedStudioId] = useState('');
   const [activeTab, setActiveTab] = useState('operacion'); // 'operacion' | 'coaches' | 'promociones'
@@ -111,6 +116,19 @@ export default function MyStudioPortalPage() {
   const [promoMaxRedemptions, setPromoMaxRedemptions] = useState('');
   const [savingPromo, setSavingPromo] = useState(false);
 
+  // Gestión Last Minute (exclusivo Orza Demo Studio + demo/admin)
+  const [lmDiscountDraft, setLmDiscountDraft] = useState('25% OFF');
+  const [lmCodeDraft, setLmCodeDraft] = useState('ORZALAST25');
+  const [lmMaxDraft, setLmMaxDraft] = useState(
+    String(LAST_MINUTE_DEFAULT_WEEKLY_CAP)
+  );
+  const [lmTermsDraft, setLmTermsDraft] = useState(
+    'Válido al reservar directo entre 2 y 6 horas antes de la clase.'
+  );
+  const [lmActiveDraft, setLmActiveDraft] = useState(true);
+  const [savingLastMinute, setSavingLastMinute] = useState(false);
+  const [savedLastMinute, setSavedLastMinute] = useState(false);
+
   // Métricas REALES del mes actual (is_demo = false)
   const [monthCheckinsCount, setMonthCheckinsCount] = useState(0);
   const [monthUniqueUsersCount, setMonthUniqueUsersCount] = useState(0);
@@ -167,10 +185,12 @@ export default function MyStudioPortalPage() {
           .order('created_at', { ascending: false }),
         supabase
           .from('promotion_claims')
-          .select('id, promotion_id, user_id, claimed_at, redeemed_at, status')
+          .select(
+            'id, promotion_id, user_id, claimed_at, redeemed_at, expires_at, status'
+          )
           .eq('studio_id', studioId)
           .order('claimed_at', { ascending: false })
-          .limit(20),
+          .limit(200),
       ]);
 
     const monthEntries = (entriesRes.data || []).filter(
@@ -193,9 +213,33 @@ export default function MyStudioPortalPage() {
     setMonthRedemptionsCount((redemptionsRes.data || []).length);
     setMonthPromoClaimsCount(monthClaims.length);
 
+    const loadedPromos = promosRes.data || [];
     setCoaches(coachesRes.data || []);
-    setPromotions(promosRes.data || []);
+    setPromotions(loadedPromos);
     setRecentClaims(claimsList);
+
+    const existingLm =
+      loadedPromos.find((p) => p.type === 'last_minute') || null;
+    if (existingLm) {
+      setLmDiscountDraft(existingLm.discount_label || '25% OFF');
+      setLmCodeDraft(existingLm.coupon_code || 'ORZALAST25');
+      setLmMaxDraft(
+        String(existingLm.max_redemptions || LAST_MINUTE_DEFAULT_WEEKLY_CAP)
+      );
+      setLmTermsDraft(
+        existingLm.terms ||
+          'Válido al reservar directo entre 2 y 6 horas antes de la clase.'
+      );
+      setLmActiveDraft(Boolean(existingLm.is_active));
+    } else {
+      setLmDiscountDraft('25% OFF');
+      setLmCodeDraft('ORZALAST25');
+      setLmMaxDraft(String(LAST_MINUTE_DEFAULT_WEEKLY_CAP));
+      setLmTermsDraft(
+        'Válido al reservar directo entre 2 y 6 horas antes de la clase.'
+      );
+      setLmActiveDraft(true);
+    }
   }
 
   function syncDraftsFromStudio(studio) {
@@ -278,6 +322,7 @@ export default function MyStudioPortalPage() {
     setIsAdminUser(isAdmin);
 
     const allowDemo = canSeeDemoStudios(session.user, profile);
+    setAllowDemoStudios(allowDemo);
     const email = String(session.user.email || profile?.email || '')
       .trim()
       .toLowerCase();
@@ -632,6 +677,89 @@ export default function MyStudioPortalPage() {
     setPromotions((prev) =>
       prev.map((p) => (p.id === promo.id ? { ...p, is_active: nextActive } : p))
     );
+  }
+
+  async function handleSaveLastMinute(e) {
+    e.preventDefault();
+    if (!activeStudio || !(allowDemoStudios && isOrzaDemoStudio(activeStudio))) {
+      return;
+    }
+
+    const parsedCap = parseInt(lmMaxDraft, 10);
+    if (Number.isNaN(parsedCap) || parsedCap < 1) {
+      alert('El cupo semanal debe ser un entero positivo.');
+      return;
+    }
+
+    const cleanCode = lmCodeDraft.trim().toUpperCase() || 'ORZALAST25';
+    const cleanDiscount = lmDiscountDraft.trim() || '25% OFF';
+    const cleanTerms =
+      lmTermsDraft.trim() ||
+      'Válido al reservar directo entre 2 y 6 horas antes de la clase.';
+
+    const existingLm =
+      promotions.find((p) => p.type === 'last_minute') || null;
+
+    setSavingLastMinute(true);
+    setSavedLastMinute(false);
+
+    if (existingLm) {
+      const { data: updated, error } = await supabase
+        .from('studio_promotions')
+        .update({
+          discount_label: cleanDiscount,
+          coupon_code: cleanCode,
+          max_redemptions: parsedCap,
+          terms: cleanTerms,
+          is_active: Boolean(lmActiveDraft),
+        })
+        .eq('id', existingLm.id)
+        .eq('studio_id', activeStudio.id)
+        .select('*')
+        .single();
+
+      setSavingLastMinute(false);
+
+      if (error) {
+        alert('No se pudo actualizar Last Minute: ' + error.message);
+        return;
+      }
+
+      if (updated) {
+        setPromotions((prev) =>
+          prev.map((p) => (p.id === updated.id ? updated : p))
+        );
+      }
+    } else {
+      const { data: created, error } = await supabase
+        .from('studio_promotions')
+        .insert({
+          studio_id: activeStudio.id,
+          type: 'last_minute',
+          title: 'Last Minute · Reserva directa',
+          discount_label: cleanDiscount,
+          coupon_code: cleanCode,
+          max_redemptions: parsedCap,
+          terms: cleanTerms,
+          is_active: Boolean(lmActiveDraft),
+        })
+        .select('*')
+        .single();
+
+      setSavingLastMinute(false);
+
+      if (error) {
+        alert('No se pudo crear Last Minute: ' + error.message);
+        return;
+      }
+
+      if (created) {
+        setPromotions((prev) => [created, ...prev]);
+      }
+    }
+
+    setSavedLastMinute(true);
+    setTimeout(() => setSavedLastMinute(false), 2500);
   }
 
   async function handleDeletePromotion(promo) {
@@ -1406,6 +1534,141 @@ export default function MyStudioPortalPage() {
       {/* PESTAÑA 3: PROMOCIONES / CUPONES + RECOMPENSAS MENSUALES */}
       {activeTab === 'promociones' && (
         <div className="space-y-5">
+          {/* Bloque dedicado Last Minute (exclusivo Orza Demo Studio + demo/admin) */}
+          {allowDemoStudios && isOrzaDemoStudio(activeStudio) && (() => {
+            const lmPromo =
+              promotions.find((p) => p.type === 'last_minute') || null;
+            const lmStats = getLastMinuteSpotsInfo(
+              lmPromo || { max_redemptions: Number(lmMaxDraft) || 10 },
+              lmPromo ? recentClaims : []
+            );
+
+            return (
+              <form
+                onSubmit={handleSaveLastMinute}
+                className="bg-navy text-cream rounded-2xl p-4 border border-coral/40 shadow-sm space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-[10px] uppercase tracking-[0.18em] text-coral font-bold flex items-center gap-1">
+                      <Zap className="w-3.5 h-3.5" /> Last Minute · Demo Control
+                    </p>
+                    <h2
+                      className="text-xl font-semibold leading-tight mt-0.5"
+                      style={{ fontFamily: 'var(--font-serif), serif' }}
+                    >
+                      Cupo semanal y expiración 6 h
+                    </h2>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={lmActiveDraft}
+                      onChange={(e) => setLmActiveDraft(e.target.checked)}
+                      className="w-4 h-4 accent-coral"
+                    />
+                    Activa
+                  </label>
+                </div>
+
+                {/* Conteo en vivo de spots de la semana */}
+                <div className="grid grid-cols-2 gap-2 bg-cream/10 rounded-xl p-3">
+                  <div>
+                    <p className="text-[10px] uppercase tracking-wider text-cream/65">
+                      Reclamados esta semana
+                    </p>
+                    <p className="text-lg font-bold leading-tight mt-0.5">
+                      {lmStats.claimedCount}{' '}
+                      <span className="text-xs font-normal text-cream/65">
+                        / {lmStats.weeklyCap}
+                      </span>
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[10px] uppercase tracking-wider text-cream/65">
+                      Spots disponibles
+                    </p>
+                    <p className="text-lg font-bold text-coral leading-tight mt-0.5">
+                      {lmStats.remainingSpots}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[9px] uppercase font-bold text-cream/65 mb-1">
+                      Cupo semanal
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={lmMaxDraft}
+                      onChange={(e) => setLmMaxDraft(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-xl bg-white/10 border border-cream/20 text-xs font-semibold text-cream outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[9px] uppercase font-bold text-cream/65 mb-1">
+                      Descuento
+                    </label>
+                    <input
+                      type="text"
+                      value={lmDiscountDraft}
+                      onChange={(e) => setLmDiscountDraft(e.target.value)}
+                      placeholder="25% OFF"
+                      className="w-full px-2.5 py-2 rounded-xl bg-white/10 border border-cream/20 text-xs text-cream outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[9px] uppercase font-bold text-cream/65 mb-1">
+                      Código
+                    </label>
+                    <input
+                      type="text"
+                      value={lmCodeDraft}
+                      onChange={(e) =>
+                        setLmCodeDraft(e.target.value.toUpperCase())
+                      }
+                      placeholder="ORZALAST25"
+                      className="w-full px-2.5 py-2 rounded-xl bg-white/10 border border-cream/20 text-xs font-mono uppercase text-cream outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[9px] uppercase font-bold text-cream/65 mb-1">
+                    Regla visible (ventana 2–6 h)
+                  </label>
+                  <input
+                    type="text"
+                    value={lmTermsDraft}
+                    onChange={(e) => setLmTermsDraft(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-white/10 border border-cream/20 text-xs text-cream outline-none"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={savingLastMinute}
+                  className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-coral text-white text-xs font-semibold hover:opacity-95 transition disabled:opacity-50"
+                >
+                  {savedLastMinute ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" /> Last Minute guardado
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-3.5 h-3.5" />{' '}
+                      {savingLastMinute
+                        ? 'Guardando...'
+                        : 'Guardar configuración Last Minute'}
+                    </>
+                  )}
+                </button>
+              </form>
+            );
+          })()}
+
           {/* Crear promoción / cupón */}
           <form
             onSubmit={handleCreatePromotion}
@@ -1452,6 +1715,9 @@ export default function MyStudioPortalPage() {
                   <option value="first_class" disabled={!isPaidPlan}>
                     Primera clase {!isPaidPlan ? '(Partner)' : ''}
                   </option>
+                  {allowDemoStudios && isOrzaDemoStudio(activeStudio) && (
+                    <option value="last_minute">Last Minute (6 h)</option>
+                  )}
                 </select>
               </div>
               <div>
