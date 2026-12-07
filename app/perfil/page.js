@@ -120,7 +120,7 @@ export default function PerfilPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const next = params.get('redirect');
+    const next = params.get('next') || params.get('redirect');
     if (next && next.startsWith('/') && !next.startsWith('//')) {
       setRedirectTo(next);
     }
@@ -199,6 +199,16 @@ export default function PerfilPage() {
           session.user.id === 'd8ce60fb-33ff-400b-99e8-16fbd782a5b3');
 
       if (isStudioAccount) {
+        const params = new URLSearchParams(window.location.search);
+        const requestedNext = params.get('next') || params.get('redirect');
+        if (
+          requestedNext &&
+          requestedNext.startsWith('/') &&
+          !requestedNext.startsWith('//')
+        ) {
+          router.replace(requestedNext);
+          return;
+        }
         router.replace('/mi-estudio');
         return;
       }
@@ -649,6 +659,12 @@ export default function PerfilPage() {
             <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-cream border border-navy/10 text-[11px] text-navy/80">
               Inicia sesión o crea tu cuenta para volver a tu <strong>Top 4</strong> y
               compartirlo en Stories.
+            </div>
+          )}
+          {redirectTo === '/spot-news' && (
+            <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-cream border border-coral/25 text-[11px] text-navy/85">
+              Inicia sesión o crea tu cuenta gratis para desbloquear los códigos exclusivos de{' '}
+              <strong>Spot News</strong>.
             </div>
           )}
 

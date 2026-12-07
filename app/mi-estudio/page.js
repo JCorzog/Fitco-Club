@@ -48,6 +48,8 @@ import {
   LogOut,
   Dumbbell,
   PawPrint,
+  Newspaper,
+  HeartPulse,
 } from 'lucide-react';
 
 const FITPASS_SELECT_OPTIONS = ['No', 'Incluido', ...FITPASS_TIERS];
@@ -143,9 +145,10 @@ export default function MyStudioPortalPage() {
   const [newCoachAvatar, setNewCoachAvatar] = useState('');
   const [savingCoach, setSavingCoach] = useState(false);
 
-  // Promociones y cupones (studio_promotions) + reclamos (promotion_claims)
+  // Promociones y cupones (studio_promotions) + reclamos (promotion_claims) + Spot News
   const [promotions, setPromotions] = useState([]);
   const [recentClaims, setRecentClaims] = useState([]);
+  const [studioSpotNews, setStudioSpotNews] = useState([]);
   const [promoType, setPromoType] = useState('promo');
   const [promoTitle, setPromoTitle] = useState('');
   const [promoDiscountLabel, setPromoDiscountLabel] = useState('');
@@ -183,7 +186,10 @@ export default function MyStudioPortalPage() {
   const effectivePlan = getEffectivePlanTier(activeStudio);
   const isPaidPlan = effectivePlan === 'partner' || effectivePlan === 'featured';
 
-  async function loadStudioRelatedData(studioId) {
+  async function loadStudioRelatedData(
+    studioId,
+    allowDemoFlag = allowDemoStudios
+  ) {
     if (!studioId) {
       setMonthCheckinsCount(0);
       setMonthUniqueUsersCount(0);
@@ -192,46 +198,64 @@ export default function MyStudioPortalPage() {
       setCoaches([]);
       setPromotions([]);
       setRecentClaims([]);
+      setStudioSpotNews([]);
       return;
     }
 
     const currentMonth = getCdmxCurrentMonth();
 
-    const [entriesRes, redemptionsRes, coachesRes, promosRes, claimsRes] =
-      await Promise.all([
-        // Regla AGENT_RULES.md §1.2: excluir SIEMPRE is_demo = true en métricas reales
-        supabase
-          .from('passport_entries')
-          .select('user_id, visited_date')
-          .eq('studio_id', studioId)
-          .or('is_demo.is.null,is_demo.eq.false'),
-        supabase
-          .from('reward_redemptions')
-          .select('id, reward_month')
-          .eq('studio_id', studioId)
-          .eq('reward_month', currentMonth),
-        supabase
-          .from('coaches')
-          .select(
-            'id, name, instagram_handle, vibes, primary_studio_id, avatar_url, avg_rating, is_active, disciplines'
-          )
-          .eq('primary_studio_id', studioId)
-          .order('is_active', { ascending: false })
-          .order('name', { ascending: true }),
-        supabase
-          .from('studio_promotions')
-          .select('*')
-          .eq('studio_id', studioId)
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('promotion_claims')
-          .select(
-            'id, promotion_id, user_id, claimed_at, redeemed_at, expires_at, status'
-          )
-          .eq('studio_id', studioId)
-          .order('claimed_at', { ascending: false })
-          .limit(200),
-      ]);
+    let spotNewsQuery = supabase
+      .from('spot_news')
+      .select('*')
+      .eq('studio_id', studioId)
+      .order('created_at', { ascending: false });
+
+    if (!allowDemoFlag) {
+      spotNewsQuery = spotNewsQuery.or('is_demo.is.null,is_demo.eq.false');
+    }
+
+    const [
+      entriesRes,
+      redemptionsRes,
+      coachesRes,
+      promosRes,
+      claimsRes,
+      spotNewsRes,
+    ] = await Promise.all([
+      // Regla AGENT_RULES.md §1.2: excluir SIEMPRE is_demo = true en métricas reales
+      supabase
+        .from('passport_entries')
+        .select('user_id, visited_date')
+        .eq('studio_id', studioId)
+        .or('is_demo.is.null,is_demo.eq.false'),
+      supabase
+        .from('reward_redemptions')
+        .select('id, reward_month')
+        .eq('studio_id', studioId)
+        .eq('reward_month', currentMonth),
+      supabase
+        .from('coaches')
+        .select(
+          'id, name, instagram_handle, vibes, primary_studio_id, avatar_url, avg_rating, is_active, disciplines'
+        )
+        .eq('primary_studio_id', studioId)
+        .order('is_active', { ascending: false })
+        .order('name', { ascending: true }),
+      supabase
+        .from('studio_promotions')
+        .select('*')
+        .eq('studio_id', studioId)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('promotion_claims')
+        .select(
+          'id, promotion_id, user_id, claimed_at, redeemed_at, expires_at, status'
+        )
+        .eq('studio_id', studioId)
+        .order('claimed_at', { ascending: false })
+        .limit(200),
+      spotNewsQuery,
+    ]);
 
     const monthEntries = (entriesRes.data || []).filter(
       (e) =>
@@ -257,6 +281,9 @@ export default function MyStudioPortalPage() {
     setCoaches(coachesRes.data || []);
     setPromotions(loadedPromos);
     setRecentClaims(claimsList);
+    setStudioSpotNews(
+      (spotNewsRes.data || []).filter((item) => allowDemoFlag || !item.is_demo)
+    );
 
     const existingLm =
       loadedPromos.find((p) => p.type === 'last_minute') || null;
@@ -417,7 +444,7 @@ export default function MyStudioPortalPage() {
       const first = list[0];
       setSelectedStudioId(first.id);
       syncDraftsFromStudio(first);
-      await loadStudioRelatedData(first.id);
+      await loadStudioRelatedData(first.id, allowDemo);
     }
 
     setLoading(false);
@@ -959,6 +986,12 @@ export default function MyStudioPortalPage() {
     `Activar Plan Partner/Featured: ${activeStudio?.name || 'Mi Estudio'}`
   )}&body=${encodeURIComponent(
     `Hola equipo de Orza,\n\nMe interesa activar el plan Partner o Featured para ${activeStudio?.name || ''} (${activeStudio?.zone || ''}).\n\n¡Gracias!`
+  )}`;
+
+  const spotNewsFeatureMailto = `mailto:hola@orzaguide.com?subject=${encodeURIComponent(
+    `Solicitar feature en Spot News: ${activeStudio?.name || 'Mi Estudio'}`
+  )}&body=${encodeURIComponent(
+    `Hola equipo editorial de Orza,\n\nSomos ${activeStudio?.name || ''} (${activeStudio?.zone || ''}) y nos gustaría proponer una aparición en Spot News (Promos & Drops o Recovery & Salud).\n\nDetalles de nuestra propuesta:\n- \n\n¡Gracias!`
   )}`;
 
   return (
@@ -2337,6 +2370,122 @@ export default function MyStudioPortalPage() {
                 </>
               )}
             </button>
+          </section>
+
+          {/* Apariciones en Spot News (Promos & Recovery) */}
+          <section className="bg-white rounded-2xl p-4 border border-navy/10 shadow-sm space-y-3.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-navy">
+                <Newspaper className="w-4 h-4 text-coral shrink-0" />
+                <h2
+                  className="text-xl font-semibold leading-tight"
+                  style={{ fontFamily: 'var(--font-serif), serif' }}
+                >
+                  Apariciones en Spot News (Promos &amp; Recovery)
+                </h2>
+              </div>
+              <Link
+                href="/spot-news"
+                className="text-[11px] font-semibold text-coral underline shrink-0 mt-0.5"
+              >
+                Abrir feed →
+              </Link>
+            </div>
+
+            {studioSpotNews.length === 0 ? (
+              <div className="p-3.5 rounded-xl bg-cream/60 text-xs text-navy/65 leading-relaxed">
+                Tu estudio aún no tiene publicaciones vinculadas en Spot News.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {studioSpotNews.map((item) => {
+                  const rawCat = String(
+                    item.category || item.type || item.section || item.kind || ''
+                  )
+                    .trim()
+                    .toLowerCase();
+                  const isRecovery =
+                    rawCat === 'recovery_blog' ||
+                    rawCat.includes('recovery') ||
+                    rawCat.includes('salud');
+                  const isPublished = item.is_published !== false;
+                  const authorLabel = [
+                    item.author_name || item.author,
+                    item.author_role || item.specialist_role || item.author_title,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-3 rounded-xl bg-cream/70 border border-navy/10 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-coral/15 text-coral">
+                          {isRecovery ? (
+                            <HeartPulse className="w-3 h-3" />
+                          ) : (
+                            <Sparkles className="w-3 h-3" />
+                          )}
+                          {isRecovery ? 'Recovery & Salud' : 'Promos & Drops'}
+                        </span>
+                        <span
+                          className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                            isPublished
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-navy/10 text-navy/60'
+                          }`}
+                        >
+                          {isPublished ? 'Publicada' : 'Borrador'}
+                        </span>
+                      </div>
+
+                      <p className="text-xs font-bold text-navy leading-snug">
+                        {item.title}
+                      </p>
+
+                      {authorLabel && (
+                        <p className="text-[11px] text-navy/60 leading-snug">
+                          {authorLabel}
+                        </p>
+                      )}
+
+                      <div className="pt-1 flex items-center justify-between gap-2">
+                        <span className="text-[10px] text-navy/45">
+                          {item.published_at || item.created_at
+                            ? new Date(
+                                item.published_at || item.created_at
+                              ).toLocaleDateString('es-MX', {
+                                day: 'numeric',
+                                month: 'short',
+                                year: 'numeric',
+                              })
+                            : ''}
+                        </span>
+                        <Link
+                          href="/spot-news"
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-navy hover:text-coral transition"
+                        >
+                          Ver en Spot News <ExternalLink className="w-3 h-3" />
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <p className="text-[11px] text-navy/60 leading-relaxed bg-cream/55 p-3 rounded-xl border border-navy/5">
+              Las menciones editoriales en <strong>Spot News</strong> (drops exclusivos y artículos de especialistas en recovery/salud) son curadas directamente por el equipo de Orza para mantener la calidad de la guía.
+            </p>
+
+            <a
+              href={spotNewsFeatureMailto}
+              className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-navy text-cream text-xs font-semibold hover:opacity-95 transition"
+            >
+              <Mail className="w-3.5 h-3.5 text-coral" /> Solicitar un nuevo feature
+            </a>
           </section>
         </div>
       )}

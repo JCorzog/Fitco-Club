@@ -56,6 +56,7 @@ import {
   Instagram,
   AlertCircle,
   Zap,
+  Newspaper,
 } from 'lucide-react';
 
 const REVIEW_VIBE_TAGS = [
@@ -169,6 +170,7 @@ export default function StudioDetail() {
   const [reviews, setReviews] = useState([]);
   const [coaches, setCoaches] = useState([]);
   const [promotions, setPromotions] = useState([]);
+  const [studioSpotNews, setStudioSpotNews] = useState([]);
   const [userClaims, setUserClaims] = useState([]);
   const [userAllLastMinuteClaims, setUserAllLastMinuteClaims] = useState([]);
   const [lastMinuteWeeklyClaims, setLastMinuteWeeklyClaims] = useState([]);
@@ -300,29 +302,35 @@ export default function StudioDetail() {
     if (studioData) {
       let savedTop4 = JSON.parse(localStorage.getItem('fitco_top4') || '[]');
 
-      const [sessionRes, reviewsRes, coachesRes, promosRes] = await Promise.all([
-        supabase.auth.getSession(),
-        supabase
-          .from('reviews')
-          .select('*')
-          .eq('studio_id', studioData.id)
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('coaches')
-          .select(
-            'id, name, instagram_handle, vibes, primary_studio_id, avatar_url, avg_rating, is_active, disciplines'
-          )
-          .eq('primary_studio_id', studioData.id)
-          .eq('is_active', true)
-          .order('avg_rating', { ascending: false, nullsFirst: false })
-          .order('name', { ascending: true }),
-        supabase
-          .from('studio_promotions')
-          .select('*')
-          .eq('studio_id', studioData.id)
-          .eq('is_active', true)
-          .order('created_at', { ascending: false }),
-      ]);
+      const [sessionRes, reviewsRes, coachesRes, promosRes, spotNewsRes] =
+        await Promise.all([
+          supabase.auth.getSession(),
+          supabase
+            .from('reviews')
+            .select('*')
+            .eq('studio_id', studioData.id)
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('coaches')
+            .select(
+              'id, name, instagram_handle, vibes, primary_studio_id, avatar_url, avg_rating, is_active, disciplines'
+            )
+            .eq('primary_studio_id', studioData.id)
+            .eq('is_active', true)
+            .order('avg_rating', { ascending: false, nullsFirst: false })
+            .order('name', { ascending: true }),
+          supabase
+            .from('studio_promotions')
+            .select('*')
+            .eq('studio_id', studioData.id)
+            .eq('is_active', true)
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('spot_news')
+            .select('*')
+            .eq('studio_id', studioData.id)
+            .order('created_at', { ascending: false }),
+        ]);
 
       const session = sessionRes?.data?.session;
       let profile = null;
@@ -383,6 +391,16 @@ export default function StudioDetail() {
 
       if (reviewsRes.data) setReviews(reviewsRes.data);
       if (coachesRes.data) setCoaches(coachesRes.data);
+      if (spotNewsRes?.data) {
+        const visibleNews = spotNewsRes.data.filter((item) => {
+          if (item.is_published === false) return false;
+          if (!allowDemo && item.is_demo) return false;
+          return true;
+        });
+        setStudioSpotNews(visibleNews);
+      } else {
+        setStudioSpotNews([]);
+      }
 
       if (promosRes.data) {
         const now = new Date();
@@ -1137,6 +1155,43 @@ export default function StudioDetail() {
             {inTop4 ? 'En tu Top 4 ★' : 'Agregar a Top 4'}
           </button>
         </div>
+
+        {/* Tarjeta discreta "En Spot News" si el estudio tiene publicaciones activas */}
+        {studioSpotNews.length > 0 && (
+          <Link
+            href="/spot-news"
+            className="block bg-white rounded-2xl p-3.5 border border-navy/10 shadow-sm hover:border-coral/40 transition"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-navy text-coral flex items-center justify-center shrink-0 mt-0.5">
+                  <Newspaper className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-coral">
+                      {studioCopy.inSpotNewsEyebrow}
+                    </span>
+                    {studioSpotNews.length > 1 && (
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-cream text-navy/65">
+                        {studioCopy.inSpotNewsMore.replace(
+                          '{count}',
+                          String(studioSpotNews.length - 1)
+                        )}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs font-semibold text-navy leading-snug mt-0.5 line-clamp-2">
+                    {studioSpotNews[0].title}
+                  </p>
+                  <span className="inline-block text-[11px] font-semibold text-coral mt-1">
+                    {studioCopy.inSpotNewsCta}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </Link>
+        )}
 
         {/* Bloque de Clase Suelta (Drop-in) */}
         {showDropinBlock && (
