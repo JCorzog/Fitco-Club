@@ -4,16 +4,13 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
 import { canSeeDemoStudios } from '../../lib/monetization';
-import { useOrzaLang, UI_COPY } from '../../lib/i18n';
+import OrzaBrandLink from '../../components/OrzaBrandLink';
+import BottomNav from '../../components/BottomNav';
 import {
   generateTop4StoryBlob as generateEditorialTop4Blob,
   shareOrDownloadStoryBlob,
 } from '../../lib/storyCard';
 import {
-  Compass,
-  BookOpen,
-  Trophy,
-  User,
   Plus,
   X,
   MapPin,
@@ -45,8 +42,6 @@ function getFallbackImage(name = '', disciplines = [], classes = []) {
 }
 
 export default function Top4Page() {
-  const { lang } = useOrzaLang();
-  const navCopy = UI_COPY[lang]?.nav || UI_COPY.es.nav;
   const [studios, setStudios] = useState([]);
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState(null);
@@ -167,6 +162,9 @@ export default function Top4Page() {
     <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-24">
       {/* Header */}
       <header className="mb-6">
+        <div className="mb-3">
+          <OrzaBrandLink variant="compact" />
+        </div>
         <p className="text-[10px] uppercase tracking-[0.2em] text-navy/50 mb-1">
           Curated Favorites
         </p>
@@ -221,6 +219,18 @@ export default function Top4Page() {
                         getFallbackImage(studio.name, studio.disciplines, studio.classes)
                       }
                       alt={studio.name}
+                      onError={(e) => {
+                        const fallback = getFallbackImage(
+                          studio.name,
+                          studio.disciplines,
+                          studio.classes
+                        );
+                        if (e.currentTarget.src !== fallback) {
+                          e.currentTarget.src = fallback;
+                        } else {
+                          e.currentTarget.style.display = 'none';
+                        }
+                      }}
                       className="w-full h-full object-cover"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-navy/90 via-navy/25 to-transparent" />
@@ -333,26 +343,7 @@ export default function Top4Page() {
       )}
 
       {/* Barra de Navegación Móvil */}
-      <nav className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur border-t border-navy/10">
-        <div className="max-w-md mx-auto flex justify-around py-3 text-[11px] font-medium text-navy/50">
-          <Link href="/" className="flex flex-col items-center gap-1">
-            <Compass className="w-5 h-5" />
-            {navCopy.explore}
-          </Link>
-          <Link href="/passport" className="flex flex-col items-center gap-1">
-            <BookOpen className="w-5 h-5" />
-            {navCopy.passport}
-          </Link>
-          <Link href="/top4" className="flex flex-col items-center gap-1 text-navy">
-            <Trophy className="w-5 h-5" />
-            {navCopy.top4}
-          </Link>
-          <Link href="/perfil" className="flex flex-col items-center gap-1">
-            <User className="w-5 h-5" />
-            {navCopy.profile}
-          </Link>
-        </div>
-      </nav>
+      <BottomNav />
     </main>
   );
 }

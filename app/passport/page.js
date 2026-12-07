@@ -4,12 +4,10 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
 import { canSeeDemoStudios } from '../../lib/monetization';
-import { useOrzaLang, UI_COPY } from '../../lib/i18n';
+import OrzaBrandLink from '../../components/OrzaBrandLink';
+import BottomNav from '../../components/BottomNav';
 import {
-  Compass,
   BookOpen,
-  Trophy,
-  User,
   MapPin,
   CheckCircle2,
   Trash2,
@@ -31,8 +29,6 @@ function formatVisitDate(dateStr) {
 }
 
 export default function PassportPage() {
-  const { lang } = useOrzaLang();
-  const navCopy = UI_COPY[lang]?.nav || UI_COPY.es.nav;
   const [groupedStudios, setGroupedStudios] = useState([]);
   const [totalVisits, setTotalVisits] = useState(0);
   const [totalRealStudios, setTotalRealStudios] = useState(208);
@@ -211,6 +207,9 @@ export default function PassportPage() {
     <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-24">
       {/* Header */}
       <header className="mb-6">
+        <div className="mb-3">
+          <OrzaBrandLink variant="compact" />
+        </div>
         <p className="text-[10px] uppercase tracking-[0.2em] text-navy/50 mb-1">
           CDMX Fitness Log
         </p>
@@ -375,26 +374,7 @@ export default function PassportPage() {
       )}
 
       {/* Barra de Navegación Móvil */}
-      <nav className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur border-t border-navy/10">
-        <div className="max-w-md mx-auto flex justify-around py-3 text-[11px] font-medium text-navy/50">
-          <Link href="/" className="flex flex-col items-center gap-1">
-            <Compass className="w-5 h-5" />
-            {navCopy.explore}
-          </Link>
-          <Link href="/passport" className="flex flex-col items-center gap-1 text-navy">
-            <BookOpen className="w-5 h-5" />
-            {navCopy.passport}
-          </Link>
-          <Link href="/top4" className="flex flex-col items-center gap-1">
-            <Trophy className="w-5 h-5" />
-            {navCopy.top4}
-          </Link>
-          <Link href="/perfil" className="flex flex-col items-center gap-1">
-            <User className="w-5 h-5" />
-            {navCopy.profile}
-          </Link>
-        </div>
-      </nav>
+      <BottomNav />
     </main>
   );
 }

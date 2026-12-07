@@ -17,14 +17,12 @@ import {
 } from '../lib/monetization';
 import { useOrzaLang, UI_COPY } from '../lib/i18n';
 import StudioLogo from '../components/StudioLogo';
+import OrzaBrandLink from '../components/OrzaBrandLink';
+import BottomNav from '../components/BottomNav';
 import {
   Search,
   MapPin,
   Star,
-  Compass,
-  BookOpen,
-  Trophy,
-  User,
   SlidersHorizontal,
   X,
   Flame,
@@ -106,7 +104,6 @@ function getFallbackImage(name = '', disciplines = [], classes = []) {
 export default function Home() {
   const { lang, setLang } = useOrzaLang();
   const t = UI_COPY[lang]?.home || UI_COPY.es.home;
-  const navCopy = UI_COPY[lang]?.nav || UI_COPY.es.nav;
 
   const [studios, setStudios] = useState([]);
   const [promosByStudioId, setPromosByStudioId] = useState({});
@@ -412,24 +409,7 @@ export default function Home() {
     <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-24">
       {/* Header Editorial */}
       <header className="flex items-center justify-between gap-2 mb-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <img
-            src="/orza-logo.png"
-            alt="Orza · The Fitness Guide"
-            className="w-12 h-12 object-contain shrink-0 grayscale contrast-200 brightness-50 opacity-95"
-          />
-          <div className="min-w-0">
-            <h1
-              className="text-3xl font-semibold tracking-tight text-navy leading-none truncate"
-              style={{ fontFamily: 'var(--font-serif), serif' }}
-            >
-              Orza
-            </h1>
-            <p className="text-[10px] uppercase tracking-[0.2em] text-navy/55 mt-1 truncate">
-              The Fitness Guide
-            </p>
-          </div>
-        </div>
+        <OrzaBrandLink variant="full" />
 
         <div className="flex items-center gap-1.5 shrink-0">
           {/* Selector ligero ES / EN */}
@@ -701,6 +681,18 @@ export default function Home() {
                       )
                     }
                     alt={studio.name}
+                    onError={(e) => {
+                      const fallback = getFallbackImage(
+                        studio.name,
+                        studio.disciplines,
+                        studio.classes
+                      );
+                      if (e.currentTarget.src !== fallback) {
+                        e.currentTarget.src = fallback;
+                      } else {
+                        e.currentTarget.style.display = 'none';
+                      }
+                    }}
                     className="w-full h-full object-cover"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-navy/65 via-transparent to-transparent" />
@@ -991,27 +983,8 @@ export default function Home() {
         </div>
       )}
 
-      {/* Barra de Navegación Móvil */}
-      <nav className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur border-t border-navy/10">
-        <div className="max-w-md mx-auto flex justify-around py-3 text-[11px] font-medium text-navy/50">
-          <Link href="/" className="flex flex-col items-center gap-1 text-navy">
-            <Compass className="w-5 h-5" />
-            {navCopy.explore}
-          </Link>
-          <Link href="/passport" className="flex flex-col items-center gap-1">
-            <BookOpen className="w-5 h-5" />
-            {navCopy.passport}
-          </Link>
-          <Link href="/top4" className="flex flex-col items-center gap-1">
-            <Trophy className="w-5 h-5" />
-            {navCopy.top4}
-          </Link>
-          <Link href="/perfil" className="flex flex-col items-center gap-1">
-            <User className="w-5 h-5" />
-            {navCopy.profile}
-          </Link>
-        </div>
-      </nav>
+      {/* Barra de Navegación Móvil (5 pestañas con Spot News al centro) */}
+      <BottomNav />
     </main>
   );
 }

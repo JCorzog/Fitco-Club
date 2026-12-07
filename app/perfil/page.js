@@ -16,12 +16,10 @@ import {
   generateTop4StoryBlob,
   shareOrDownloadStoryBlob,
 } from '../../lib/storyCard';
-import { useOrzaLang, UI_COPY } from '../../lib/i18n';
+import { useOrzaLang } from '../../lib/i18n';
+import OrzaBrandLink from '../../components/OrzaBrandLink';
+import BottomNav from '../../components/BottomNav';
 import {
-  Compass,
-  BookOpen,
-  Trophy,
-  User,
   CreditCard,
   MapPin,
   Check,
@@ -68,7 +66,6 @@ const CLAIM_STATUS_LABELS = {
 export default function PerfilPage() {
   const router = useRouter();
   const { lang } = useOrzaLang();
-  const navCopy = UI_COPY[lang]?.nav || UI_COPY.es.nav;
 
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -183,6 +180,25 @@ export default function PerfilPage() {
           .order('claimed_at', { ascending: false }),
       ]);
 
+      const currentRole = profileRes.data?.role || 'user';
+      const ownedList = ownedRes.data || [];
+      const isAdminRole = ['admin_1', 'admin_2', 'auditor', 'admin'].includes(
+        currentRole
+      );
+      const isStudioAccount =
+        !isAdminRole &&
+        (ownedList.length > 0 ||
+          currentRole === 'studio_owner' ||
+          currentRole === 'demo_studio' ||
+          String(session.user.email || '').trim().toLowerCase() ===
+            'demo.studio@orzaguide.com' ||
+          session.user.id === 'd8ce60fb-33ff-400b-99e8-16fbd782a5b3');
+
+      if (isStudioAccount) {
+        router.replace('/mi-estudio');
+        return;
+      }
+
       const allowDemo = canSeeDemoStudios(session.user, profileRes.data);
       setAllowDemoAccess(allowDemo);
 
@@ -197,7 +213,6 @@ export default function PerfilPage() {
         setTotalRealStudios(visibleStudiosCountRes.count);
       }
 
-      const currentRole = profileRes.data?.role || 'user';
       let mergedTop4Ids = localTop4;
 
       if (profileRes.data) {
@@ -275,7 +290,6 @@ export default function PerfilPage() {
         setTopPassportStudios([]);
       }
 
-      const ownedList = ownedRes.data || [];
       setOwnedStudiosCount(ownedList.length);
       const effectiveOwnedPlans = ownedList.map((s) => getEffectivePlanTier(s));
       if (effectiveOwnedPlans.includes('featured')) {
@@ -598,7 +612,18 @@ export default function PerfilPage() {
 
   return (
     <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-24">
-      <header className="mb-6 flex items-end justify-between">
+      <header className="mb-6">
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <OrzaBrandLink variant="compact" />
+          {user && (
+            <button
+              onClick={handleSignOut}
+              className="flex items-center gap-1.5 text-xs font-medium text-navy/55 hover:text-coral transition"
+            >
+              <LogOut className="w-3.5 h-3.5" /> Salir
+            </button>
+          )}
+        </div>
         <div>
           <p className="text-[10px] uppercase tracking-[0.2em] text-navy/50 mb-1">
             Member Card
@@ -610,15 +635,6 @@ export default function PerfilPage() {
             Tu Perfil
           </h1>
         </div>
-
-        {user && (
-          <button
-            onClick={handleSignOut}
-            className="flex items-center gap-1.5 text-xs font-medium text-navy/55 hover:text-coral transition pb-1"
-          >
-            <LogOut className="w-3.5 h-3.5" /> Salir
-          </button>
-        )}
       </header>
 
       {loading ? (
@@ -1333,26 +1349,7 @@ export default function PerfilPage() {
         </>
       )}
 
-      <nav className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur border-t border-navy/10">
-        <div className="max-w-md mx-auto flex justify-around py-3 text-[11px] font-medium text-navy/50">
-          <Link href="/" className="flex flex-col items-center gap-1">
-            <Compass className="w-5 h-5" />
-            {navCopy.explore}
-          </Link>
-          <Link href="/passport" className="flex flex-col items-center gap-1">
-            <BookOpen className="w-5 h-5" />
-            {navCopy.passport}
-          </Link>
-          <Link href="/top4" className="flex flex-col items-center gap-1">
-            <Trophy className="w-5 h-5" />
-            {navCopy.top4}
-          </Link>
-          <Link href="/perfil" className="flex flex-col items-center gap-1 text-navy">
-            <User className="w-5 h-5" />
-            {navCopy.profile}
-          </Link>
-        </div>
-      </nav>
+      <BottomNav />
     </main>
   );
 }
