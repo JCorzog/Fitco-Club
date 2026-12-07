@@ -15,6 +15,8 @@ import {
   getLastMinuteSpotsInfo,
   isClaimExpired,
   buildLastMinuteExpiresAtIso,
+  evaluateUserLastMinuteEligibility,
+  normalizeLastMinuteTerms,
   formatExpirationCountdown,
   getEffectivePlanTier,
   formatDropinPrice,
@@ -168,6 +170,7 @@ export default function StudioDetail() {
   const [coaches, setCoaches] = useState([]);
   const [promotions, setPromotions] = useState([]);
   const [userClaims, setUserClaims] = useState([]);
+  const [userAllLastMinuteClaims, setUserAllLastMinuteClaims] = useState([]);
   const [lastMinuteWeeklyClaims, setLastMinuteWeeklyClaims] = useState([]);
   const [allowDemoStudios, setAllowDemoStudios] = useState(false);
   const [nowTick, setNowTick] = useState(() => new Date());
@@ -218,30 +221,39 @@ export default function StudioDetail() {
       setVisitedToday(false);
       setRedeemedThresholds([]);
       setUserClaims([]);
+      setUserAllLastMinuteClaims([]);
       return;
     }
 
     const todayCdmx = getCdmxTodayString();
     const currentMonth = getCdmxCurrentMonth();
 
-    const [entriesRes, redemptionsRes, claimsRes] = await Promise.all([
-      supabase
-        .from('passport_entries')
-        .select('id, visited_date, created_at')
-        .eq('user_id', uid)
-        .eq('studio_id', studioId),
-      supabase
-        .from('reward_redemptions')
-        .select('checkin_threshold')
-        .eq('user_id', uid)
-        .eq('studio_id', studioId)
-        .eq('reward_month', currentMonth),
-      supabase
-        .from('promotion_claims')
-        .select('id, promotion_id, status, claimed_at, redeemed_at, expires_at')
-        .eq('user_id', uid)
-        .eq('studio_id', studioId),
-    ]);
+    const [entriesRes, redemptionsRes, claimsRes, allUserClaimsRes] =
+      await Promise.all([
+        supabase
+          .from('passport_entries')
+          .select('id, visited_date, created_at')
+          .eq('user_id', uid)
+          .eq('studio_id', studioId),
+        supabase
+          .from('reward_redemptions')
+          .select('checkin_threshold')
+          .eq('user_id', uid)
+          .eq('studio_id', studioId)
+          .eq('reward_month', currentMonth),
+        supabase
+          .from('promotion_claims')
+          .select('id, promotion_id, status, claimed_at, redeemed_at, expires_at')
+          .eq('user_id', uid)
+          .eq('studio_id', studioId),
+        supabase
+          .from('promotion_claims')
+          .select(
+            'id, promotion_id, studio_id, status, claimed_at, redeemed_at, expires_at, studio_promotions(type, title, coupon_code)'
+          )
+          .eq('user_id', uid)
+          .order('claimed_at', { ascending: false }),
+      ]);
 
     if (entriesRes.data) {
       setVisitCount(entriesRes.data.length);
@@ -267,6 +279,14 @@ export default function StudioDetail() {
 
     if (claimsRes.data) {
       setUserClaims(claimsRes.data);
+    }
+
+    if (allUserClaimsRes.data) {
+      setUserAllLastMinuteClaims(
+        allUserClaimsRes.data.filter(
+          (c) => c.studio_promotions?.type === 'last_minute'
+        )
+      );
     }
   }
 
@@ -356,6 +376,7 @@ export default function StudioDetail() {
         setVisitedToday(false);
         setRedeemedThresholds([]);
         setUserClaims([]);
+        setUserAllLastMinuteClaims([]);
       }
 
       setInTop4(savedTop4.includes(studioData.id));
@@ -415,13 +436,13 @@ export default function StudioDetail() {
   }, [slug]);
 
   useEffect(() => {
-    const hasExpiring = userClaims.some(
-      (c) => c.status === 'claimed' && Boolean(c.expires_at)
-    );
-    if (!hasExpiring) return undefined;
+    const hasTimedClaims =
+      userClaims.some((c) => Boolean(c.expires_at)) ||
+      userAllLastMinuteClaims.some((c) => Boolean(c.expires_at));
+    if (!hasTimedClaims) return undefined;
     const timer = setInterval(() => setNowTick(new Date()), 30000);
     return () => clearInterval(timer);
-  }, [userClaims]);
+  }, [userClaims, userAllLastMinuteClaims]);
 
   async function insertDailyCheckIn() {
     if (!studio || !userId) return;
@@ -563,6 +584,27 @@ export default function StudioDetail() {
     const existingExpired = isLastMinute && isClaimExpired(existingClaim);
 
     if (isLastMinute) {
+      const eligibility = evaluateUserLastMinuteEligibility(
+        userAllLastMinuteClaims,
+        promo.id,
+        new Date()
+      );
+      if (!eligibility.canClaim) {
+        if (eligibility.reason === 'active_other_coupon') {
+          alert(studioCopy.lastMinuteActiveOtherBlock);
+        } else if (eligibility.reason === 'cooldown_48h') {
+          alert(
+            studioCopy.lastMinuteCooldownBlock.replace(
+              '{remaining}',
+              eligibility.cooldownRemainingLabel || '48h'
+            )
+          );
+        } else if (eligibility.reason === 'daily_limit') {
+          alert(studioCopy.lastMinuteDailyLimitBlock);
+        }
+        return;
+      }
+
       const spots = getLastMinuteSpotsInfo(promo, lastMinuteWeeklyClaims);
       if (spots.isSoldOut && (!existingClaim || existingExpired)) {
         alert(studioCopy.lastMinuteSoldOut);
@@ -631,6 +673,18 @@ export default function StudioDetail() {
         ...prev.filter((c) => c.id !== created.id),
       ]);
       if (isLastMinute) {
+        setUserAllLastMinuteClaims((prev) => [
+          {
+            ...created,
+            studio_id: studio.id,
+            studio_promotions: {
+              type: 'last_minute',
+              title: promo.title,
+              coupon_code: promo.coupon_code,
+            },
+          },
+          ...prev.filter((c) => c.id !== created.id),
+        ]);
         await refreshLastMinuteWeeklyClaims(promo.id);
       }
     } else {
@@ -870,6 +924,16 @@ export default function StudioDetail() {
   const lastMinuteCountdown = lastMinuteUserClaim?.expires_at
     ? formatExpirationCountdown(lastMinuteUserClaim.expires_at, lang, nowTick)
     : null;
+  const lastMinuteEligibility = lastMinutePromo
+    ? evaluateUserLastMinuteEligibility(
+        userAllLastMinuteClaims,
+        lastMinutePromo.id,
+        nowTick
+      )
+    : null;
+  const lastMinuteBlocked = Boolean(
+    userId && lastMinuteEligibility && !lastMinuteEligibility.canClaim
+  );
   const regularPromotions = promotions.filter((p) => p.type !== 'last_minute');
 
   // Mapa de coaches por id para resolver nombres y estadísticas
@@ -1170,9 +1234,12 @@ export default function StudioDetail() {
               </div>
             </div>
 
-            {/* Regla visible de reserva 2–6 h */}
+            {/* Regla visible de reserva (ventana 4 h) */}
             <p className="text-xs text-cream/85 leading-relaxed">
-              {lastMinutePromo.terms || studioCopy.lastMinuteRule}{' '}
+              {normalizeLastMinuteTerms(
+                lastMinutePromo.terms,
+                studioCopy.lastMinuteRule
+              )}{' '}
               <span className="text-cream/65">
                 {studioCopy.lastMinuteExpiresHint}
               </span>
@@ -1227,26 +1294,57 @@ export default function StudioDetail() {
                 </div>
               </div>
             ) : (
-              <div className="space-y-2 pt-1">
-                {lastMinuteUserClaimExpired && (
-                  <p className="text-[11px] text-amber-200">
-                    {studioCopy.lastMinuteExpiredNotice}
-                  </p>
+              <div className="space-y-2.5 pt-1">
+                {lastMinuteBlocked ? (
+                  <div className="p-3 rounded-xl bg-amber-400/15 border border-amber-300/35 text-[11px] text-amber-100 space-y-1.5 leading-relaxed">
+                    <p className="flex items-start gap-1.5">
+                      <AlertCircle className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
+                      <span>
+                        {lastMinuteEligibility.reason === 'active_other_coupon'
+                          ? studioCopy.lastMinuteActiveOtherBlock
+                          : lastMinuteEligibility.reason === 'cooldown_48h'
+                          ? studioCopy.lastMinuteCooldownBlock.replace(
+                              '{remaining}',
+                              lastMinuteEligibility.cooldownRemainingLabel ||
+                                '48h'
+                            )
+                          : studioCopy.lastMinuteDailyLimitBlock}
+                      </span>
+                    </p>
+                    {lastMinuteEligibility.reason === 'active_other_coupon' && (
+                      <Link
+                        href="/perfil"
+                        className="inline-block text-[11px] font-bold text-coral underline"
+                      >
+                        {studioCopy.lastMinuteViewMyCoupons}
+                      </Link>
+                    )}
+                  </div>
+                ) : (
+                  lastMinuteUserClaimExpired && (
+                    <p className="text-[11px] text-amber-200">
+                      {studioCopy.lastMinuteExpiredNotice}
+                    </p>
+                  )
                 )}
+
                 <button
                   type="button"
                   onClick={() => handleClaimPromotion(lastMinutePromo)}
                   disabled={
                     claimingPromoId === lastMinutePromo.id ||
-                    lastMinuteSpots.isSoldOut
+                    lastMinuteSpots.isSoldOut ||
+                    lastMinuteBlocked
                   }
-                  className="w-full flex items-center justify-center gap-1.5 py-3 rounded-xl bg-coral text-white text-xs font-semibold hover:opacity-95 transition disabled:opacity-50"
+                  className="w-full flex items-center justify-center gap-1.5 py-3 rounded-xl bg-coral text-white text-xs font-semibold hover:opacity-95 transition disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {!userId && <Lock className="w-3.5 h-3.5" />}
                   {claimingPromoId === lastMinutePromo.id
                     ? studioCopy.lastMinuteClaiming
                     : lastMinuteSpots.isSoldOut
                     ? studioCopy.lastMinuteSoldOut
+                    : lastMinuteBlocked
+                    ? studioCopy.lastMinuteBlockedBtn
                     : studioCopy.lastMinuteClaimBtn.replace(
                         '{code}',
                         lastMinutePromo.coupon_code || 'ORZALAST25'

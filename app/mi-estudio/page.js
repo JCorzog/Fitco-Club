@@ -17,6 +17,7 @@ import {
   canSeeDemoStudios,
   isOrzaDemoStudio,
   getLastMinuteSpotsInfo,
+  normalizeLastMinuteTerms,
   getEffectivePlanTier,
   normalizeInstagramHandle,
   normalizeVibesList,
@@ -162,7 +163,7 @@ export default function MyStudioPortalPage() {
     String(LAST_MINUTE_DEFAULT_WEEKLY_CAP)
   );
   const [lmTermsDraft, setLmTermsDraft] = useState(
-    'Válido al reservar directo entre 2 y 6 horas antes de la clase.'
+    'Válido al reservar directo dentro de las 4 horas previas a la clase · Expira en 4 h.'
   );
   const [lmActiveDraft, setLmActiveDraft] = useState(true);
   const [savingLastMinute, setSavingLastMinute] = useState(false);
@@ -266,8 +267,10 @@ export default function MyStudioPortalPage() {
         String(existingLm.max_redemptions || LAST_MINUTE_DEFAULT_WEEKLY_CAP)
       );
       setLmTermsDraft(
-        existingLm.terms ||
-          'Válido al reservar directo entre 2 y 6 horas antes de la clase.'
+        normalizeLastMinuteTerms(
+          existingLm.terms,
+          'Válido al reservar directo dentro de las 4 horas previas a la clase · Expira en 4 h.'
+        )
       );
       setLmActiveDraft(Boolean(existingLm.is_active));
     } else {
@@ -275,7 +278,7 @@ export default function MyStudioPortalPage() {
       setLmCodeDraft('ORZALAST25');
       setLmMaxDraft(String(LAST_MINUTE_DEFAULT_WEEKLY_CAP));
       setLmTermsDraft(
-        'Válido al reservar directo entre 2 y 6 horas antes de la clase.'
+        'Válido al reservar directo dentro de las 4 horas previas a la clase · Expira en 4 h.'
       );
       setLmActiveDraft(true);
     }
@@ -814,7 +817,7 @@ export default function MyStudioPortalPage() {
     const cleanDiscount = lmDiscountDraft.trim() || '25% OFF';
     const cleanTerms =
       lmTermsDraft.trim() ||
-      'Válido al reservar directo entre 2 y 6 horas antes de la clase.';
+      'Válido al reservar directo dentro de las 4 horas previas a la clase · Expira en 4 h.';
 
     const existingLm =
       promotions.find((p) => p.type === 'last_minute') || null;
@@ -1836,7 +1839,7 @@ export default function MyStudioPortalPage() {
                       className="text-xl font-semibold leading-tight mt-0.5"
                       style={{ fontFamily: 'var(--font-serif), serif' }}
                     >
-                      Cupo semanal y expiración 6 h
+                      Cupo semanal y expiración 4 h
                     </h2>
                   </div>
                   <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold">
@@ -1916,7 +1919,7 @@ export default function MyStudioPortalPage() {
 
                 <div>
                   <label className="block text-[9px] uppercase font-bold text-cream/65 mb-1">
-                    Regla visible (ventana 2–6 h)
+                    Regla visible (ventana 4 h)
                   </label>
                   <input
                     type="text"
@@ -1995,7 +1998,7 @@ export default function MyStudioPortalPage() {
                     Primera clase {!isPaidPlan ? '(Partner)' : ''}
                   </option>
                   {allowDemoStudios && isOrzaDemoStudio(activeStudio) && (
-                    <option value="last_minute">Last Minute (6 h)</option>
+                    <option value="last_minute">Last Minute (4 h)</option>
                   )}
                 </select>
               </div>
