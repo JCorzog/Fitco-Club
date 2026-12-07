@@ -57,6 +57,8 @@ import {
   AlertCircle,
   Zap,
   Newspaper,
+  Music,
+  Users,
 } from 'lucide-react';
 
 const REVIEW_VIBE_TAGS = [
@@ -312,9 +314,7 @@ export default function StudioDetail() {
             .order('created_at', { ascending: false }),
           supabase
             .from('coaches')
-            .select(
-              'id, name, instagram_handle, vibes, primary_studio_id, avatar_url, avg_rating, is_active, disciplines'
-            )
+            .select('*')
             .eq('primary_studio_id', studioData.id)
             .eq('is_active', true)
             .order('avg_rating', { ascending: false, nullsFirst: false })
@@ -994,6 +994,13 @@ export default function StudioDetail() {
     return false;
   });
 
+  const activeCoachFilterLabel =
+    selectedCoachFilter === 'all'
+      ? null
+      : selectedCoachFilter.startsWith('legacy:')
+      ? selectedCoachFilter.replace('legacy:', '')
+      : coachesById[selectedCoachFilter]?.name || null;
+
   const claimMailto = `mailto:hola@orzaguide.com?subject=${encodeURIComponent(
     `Reclamar perfil: ${studio.name}`
   )}&body=${encodeURIComponent(
@@ -1256,9 +1263,15 @@ export default function StudioDetail() {
             </div>
 
             {/* Contador semanal en tiempo real */}
-            <div className="bg-cream/10 rounded-xl p-3 space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-semibold">
-                <span>
+            <div
+              className={`rounded-xl p-3 space-y-1.5 ${
+                lastMinuteSpots.isSoldOut
+                  ? 'bg-coral/20 border border-coral/40'
+                  : 'bg-cream/10'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                <span className={lastMinuteSpots.isSoldOut ? 'text-coral' : ''}>
                   {lastMinuteSpots.isSoldOut
                     ? studioCopy.lastMinuteSoldOut
                     : studioCopy.lastMinuteSpotsLeft
@@ -1268,7 +1281,7 @@ export default function StudioDetail() {
                         )
                         .replace('{cap}', String(lastMinuteSpots.weeklyCap))}
                 </span>
-                <span className="text-[11px] text-cream/75">
+                <span className="text-[11px] text-cream/75 shrink-0">
                   {lastMinuteSpots.remainingSpots}/{lastMinuteSpots.weeklyCap}
                 </span>
               </div>
@@ -1881,41 +1894,38 @@ export default function StudioDetail() {
           )}
         </section>
 
-        {/* Reseñas y Coaches */}
-        <section className="bg-white rounded-2xl p-4 border border-navy/5 shadow-sm space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2
-                className="text-xl font-semibold text-navy leading-none"
-                style={{ fontFamily: 'var(--font-serif), serif' }}
-              >
-                Reseñas y coaches
-              </h2>
-              <p className="text-[11px] text-navy/50 mt-1">
-                {filteredReviews.length}{' '}
-                {filteredReviews.length === 1 ? 'reseña' : 'reseñas'}
-                {selectedCoachFilter !== 'all' ? ' filtradas' : ''}
-              </p>
+        {/* Tarjeta 1: Coaches */}
+        {(coaches.length > 0 || legacyCoachNames.length > 0) && (
+          <section className="bg-white rounded-2xl p-4 border border-navy/5 shadow-sm space-y-3.5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-1.5 text-navy">
+                  <Users className="w-4 h-4 text-coral shrink-0" />
+                  <h2
+                    className="text-xl font-semibold text-navy leading-none"
+                    style={{ fontFamily: 'var(--font-serif), serif' }}
+                  >
+                    {studioCopy.coachesTitle}
+                  </h2>
+                </div>
+                <p className="text-[11px] text-navy/55 mt-1">
+                  {studioCopy.coachesSubtitle}
+                </p>
+              </div>
+              {coaches.length > 0 && (
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-cream text-navy/70 border border-navy/10 shrink-0">
+                  {coaches.length}
+                </span>
+              )}
             </div>
-            <button
-              onClick={handleOpenReviewForm}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-navy text-cream text-xs font-medium shrink-0"
-            >
-              {!userId && <Lock className="w-3 h-3" />}
-              {showForm ? 'Cancelar' : '+ Escribir reseña'}
-            </button>
-          </div>
 
-          {/* Directorio de Coaches activos del estudio */}
-          {coaches.length > 0 && (
-            <div className="space-y-2">
-              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-navy/50">
-                Coaches en {studio.name} (toca para filtrar)
-              </p>
+            {/* Directorio de Coaches activos del estudio */}
+            {coaches.length > 0 && (
               <div className="flex gap-2.5 overflow-x-auto pb-1 no-scrollbar">
                 {coaches.map((coach) => {
                   const isSelected = selectedCoachFilter === coach.id;
                   const ig = normalizeInstagramHandle(coach.instagram_handle);
+                  const playlistUrl = normalizeExternalUrl(coach.playlist_url);
                   const vibesList = normalizeVibesList(coach.vibes);
                   const coachReviews = reviews.filter(
                     (r) =>
@@ -2002,15 +2012,31 @@ export default function StudioDetail() {
                           ))}
                         </div>
                       )}
+
+                      {playlistUrl && (
+                        <a
+                          href={playlistUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2.5 py-1 rounded-full transition ${
+                            isSelected
+                              ? 'bg-cream/15 text-cream hover:bg-cream/25'
+                              : 'bg-white text-navy border border-navy/15 hover:border-coral hover:text-coral'
+                          }`}
+                        >
+                          <Music className="w-3 h-3 text-coral shrink-0" />
+                          {studioCopy.playlistLink}
+                          <ExternalLink className="w-2.5 h-2.5 opacity-70 shrink-0" />
+                        </a>
+                      )}
                     </div>
                   );
                 })}
               </div>
-            </div>
-          )}
+            )}
 
-          {/* Pills de filtro por coach (incluye coaches activos + históricos) */}
-          {(coaches.length > 0 || legacyCoachNames.length > 0) && (
+            {/* Pills de filtro por coach (incluye coaches activos + históricos) */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
               <button
                 type="button"
@@ -2054,6 +2080,51 @@ export default function StudioDetail() {
                   </button>
                 );
               })}
+            </div>
+          </section>
+        )}
+
+        {/* Tarjeta 2: Reseñas del estudio */}
+        <section className="bg-white rounded-2xl p-4 border border-navy/5 shadow-sm space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2
+                className="text-xl font-semibold text-navy leading-none"
+                style={{ fontFamily: 'var(--font-serif), serif' }}
+              >
+                {studioCopy.reviewsTitle}
+              </h2>
+              <p className="text-[11px] text-navy/50 mt-1">
+                {filteredReviews.length}{' '}
+                {filteredReviews.length === 1 ? 'reseña' : 'reseñas'}
+                {selectedCoachFilter !== 'all' ? ' filtradas' : ''}
+              </p>
+            </div>
+            <button
+              onClick={handleOpenReviewForm}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-navy text-cream text-xs font-medium shrink-0"
+            >
+              {!userId && <Lock className="w-3 h-3" />}
+              {showForm ? 'Cancelar' : '+ Escribir reseña'}
+            </button>
+          </div>
+
+          {/* Indicador de filtro activo por coach */}
+          {activeCoachFilterLabel && (
+            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-coral/10 border border-coral/25 text-xs">
+              <span className="text-navy font-medium truncate">
+                {studioCopy.activeCoachFilter}:{' '}
+                <strong className="font-semibold text-coral">
+                  {activeCoachFilterLabel}
+                </strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedCoachFilter('all')}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-navy hover:text-coral transition shrink-0"
+              >
+                <X className="w-3 h-3" /> {studioCopy.clearCoachFilter}
+              </button>
             </div>
           )}
 

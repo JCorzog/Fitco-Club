@@ -13,12 +13,14 @@ import {
   TOTALPASS_OPTIONS,
   FITPASS_TIERS,
   DEMO_STUDIO_SLUG,
+  LAST_MINUTE_MAX_WEEKLY_CAP,
   LAST_MINUTE_DEFAULT_WEEKLY_CAP,
   canSeeDemoStudios,
   isOrzaDemoStudio,
   getLastMinuteSpotsInfo,
   normalizeLastMinuteTerms,
   getEffectivePlanTier,
+  normalizeExternalUrl,
   normalizeInstagramHandle,
   normalizeVibesList,
 } from '../../lib/monetization';
@@ -50,6 +52,8 @@ import {
   PawPrint,
   Newspaper,
   HeartPulse,
+  Music,
+  Ban,
 } from 'lucide-react';
 
 const FITPASS_SELECT_OPTIONS = ['No', 'Incluido', ...FITPASS_TIERS];
@@ -143,6 +147,7 @@ export default function MyStudioPortalPage() {
   const [newCoachDisciplines, setNewCoachDisciplines] = useState('');
   const [newCoachVibes, setNewCoachVibes] = useState('');
   const [newCoachAvatar, setNewCoachAvatar] = useState('');
+  const [newCoachPlaylist, setNewCoachPlaylist] = useState('');
   const [savingCoach, setSavingCoach] = useState(false);
 
   // Promociones y cupones (studio_promotions) + reclamos (promotion_claims) + Spot News
@@ -235,9 +240,7 @@ export default function MyStudioPortalPage() {
         .eq('reward_month', currentMonth),
       supabase
         .from('coaches')
-        .select(
-          'id, name, instagram_handle, vibes, primary_studio_id, avatar_url, avg_rating, is_active, disciplines'
-        )
+        .select('*')
         .eq('primary_studio_id', studioId)
         .order('is_active', { ascending: false })
         .order('name', { ascending: true }),
@@ -291,7 +294,15 @@ export default function MyStudioPortalPage() {
       setLmDiscountDraft(existingLm.discount_label || '25% OFF');
       setLmCodeDraft(existingLm.coupon_code || 'ORZALAST25');
       setLmMaxDraft(
-        String(existingLm.max_redemptions || LAST_MINUTE_DEFAULT_WEEKLY_CAP)
+        String(
+          Math.min(
+            LAST_MINUTE_MAX_WEEKLY_CAP,
+            Math.max(
+              1,
+              Number(existingLm.max_redemptions) || LAST_MINUTE_DEFAULT_WEEKLY_CAP
+            )
+          )
+        )
       );
       setLmTermsDraft(
         normalizeLastMinuteTerms(
@@ -651,23 +662,55 @@ export default function MyStudioPortalPage() {
       .map((v) => v.trim())
       .filter(Boolean);
     const cleanIg = normalizeInstagramHandle(newCoachIg);
+    const trimmedPlaylist = newCoachPlaylist.trim();
+    const cleanPlaylistUrl = trimmedPlaylist
+      ? normalizeExternalUrl(trimmedPlaylist)
+      : null;
+
+    if (trimmedPlaylist && !cleanPlaylistUrl) {
+      alert(
+        'Ingresa una URL válida de playlist (Spotify o Apple Music, ej. https://open.spotify.com/...).'
+      );
+      return;
+    }
+
+    const basePayload = {
+      primary_studio_id: activeStudio.id,
+      name: newCoachName.trim(),
+      instagram_handle: cleanIg || null,
+      disciplines: disciplinesArr,
+      vibes: vibesArr,
+      avatar_url: newCoachAvatar.trim() || null,
+      is_active: true,
+    };
 
     setSavingCoach(true);
-    const { data: created, error } = await supabase
+    let insertPayload = cleanPlaylistUrl
+      ? { ...basePayload, playlist_url: cleanPlaylistUrl }
+      : basePayload;
+
+    let { data: created, error } = await supabase
       .from('coaches')
-      .insert({
-        primary_studio_id: activeStudio.id,
-        name: newCoachName.trim(),
-        instagram_handle: cleanIg || null,
-        disciplines: disciplinesArr,
-        vibes: vibesArr,
-        avatar_url: newCoachAvatar.trim() || null,
-        is_active: true,
-      })
-      .select(
-        'id, name, instagram_handle, vibes, primary_studio_id, avatar_url, avg_rating, is_active, disciplines'
-      )
+      .insert(insertPayload)
+      .select('*')
       .single();
+
+    // Fallback seguro si la columna playlist_url aún no existe en BD
+    if (
+      error &&
+      cleanPlaylistUrl &&
+      (error.code === '42703' ||
+        error.code === 'PGRST204' ||
+        /playlist_url/i.test(String(error.message || '')))
+    ) {
+      const retryRes = await supabase
+        .from('coaches')
+        .insert(basePayload)
+        .select('*')
+        .single();
+      created = retryRes.data;
+      error = retryRes.error;
+    }
 
     setSavingCoach(false);
 
@@ -684,6 +727,7 @@ export default function MyStudioPortalPage() {
     setNewCoachDisciplines('');
     setNewCoachVibes('');
     setNewCoachAvatar('');
+    setNewCoachPlaylist('');
   }
 
   async function handleToggleCoachActive(coach) {
@@ -754,6 +798,26 @@ export default function MyStudioPortalPage() {
       alert('El límite máximo de canjes debe ser un entero positivo.');
       return;
     }
+    if (
+      promoType === 'last_minute' &&
+      parsedMax !== null &&
+      parsedMax > LAST_MINUTE_MAX_WEEKLY_CAP
+    ) {
+      alert(
+        `El cupo semanal de Last Minute tiene un tope máximo de ${LAST_MINUTE_MAX_WEEKLY_CAP} spots por semana.`
+      );
+      return;
+    }
+
+    const effectiveMaxRedemptions =
+      promoType === 'last_minute'
+        ? Math.min(
+            LAST_MINUTE_MAX_WEEKLY_CAP,
+            parsedMax || LAST_MINUTE_DEFAULT_WEEKLY_CAP
+          )
+        : isPaidPlan
+        ? parsedMax
+        : null;
 
     const validUntilIso = promoValidUntil
       ? new Date(`${promoValidUntil}T23:59:59-06:00`).toISOString()
@@ -771,7 +835,7 @@ export default function MyStudioPortalPage() {
         description: promoDescription.trim() || null,
         terms: promoTerms.trim() || null,
         valid_until: validUntilIso,
-        max_redemptions: isPaidPlan ? parsedMax : null,
+        max_redemptions: effectiveMaxRedemptions,
         is_active: true,
       })
       .select('*')
@@ -800,13 +864,20 @@ export default function MyStudioPortalPage() {
     if (!activeStudio) return;
     const nextActive = !promo.is_active;
 
+    if (!nextActive) {
+      const ok = window.confirm(
+        `¿Dar de baja / cancelar la promoción "${promo.title}"? Dejará de mostrarse como activa en tu ficha pública.`
+      );
+      if (!ok) return;
+    }
+
     if (nextActive && !isPaidPlan) {
       const otherActiveCount = promotions.filter(
         (p) => p.is_active && p.id !== promo.id
       ).length;
       if (otherActiveCount >= 1) {
         alert(
-          'Tu plan Free solo permite 1 promoción activa a la vez. Pausa la anterior o sube a Partner.'
+          'Tu plan Free solo permite 1 promoción activa a la vez. Da de baja la anterior o sube a Partner.'
         );
         return;
       }
@@ -826,6 +897,9 @@ export default function MyStudioPortalPage() {
     setPromotions((prev) =>
       prev.map((p) => (p.id === promo.id ? { ...p, is_active: nextActive } : p))
     );
+    if (promo.type === 'last_minute') {
+      setLmActiveDraft(nextActive);
+    }
   }
 
   async function handleSaveLastMinute(e) {
@@ -835,8 +909,14 @@ export default function MyStudioPortalPage() {
     }
 
     const parsedCap = parseInt(lmMaxDraft, 10);
-    if (Number.isNaN(parsedCap) || parsedCap < 1) {
-      alert('El cupo semanal debe ser un entero positivo.');
+    if (
+      Number.isNaN(parsedCap) ||
+      parsedCap < 1 ||
+      parsedCap > LAST_MINUTE_MAX_WEEKLY_CAP
+    ) {
+      alert(
+        `El cupo semanal debe ser un número entre 1 y ${LAST_MINUTE_MAX_WEEKLY_CAP} spots por semana.`
+      );
       return;
     }
 
@@ -1738,6 +1818,14 @@ export default function MyStudioPortalPage() {
               className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
             />
 
+            <input
+              type="url"
+              value={newCoachPlaylist}
+              onChange={(e) => setNewCoachPlaylist(e.target.value)}
+              placeholder="Playlist (URL Spotify / Apple Music, opcional)"
+              className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
+            />
+
             <button
               type="submit"
               disabled={savingCoach}
@@ -1758,6 +1846,7 @@ export default function MyStudioPortalPage() {
             ) : (
               coaches.map((coach) => {
                 const ig = normalizeInstagramHandle(coach.instagram_handle);
+                const playlistUrl = normalizeExternalUrl(coach.playlist_url);
                 const vibesList = normalizeVibesList(coach.vibes);
                 return (
                   <div
@@ -1784,12 +1873,25 @@ export default function MyStudioPortalPage() {
                             {coach.is_active ? 'Activo' : 'Pausado'}
                           </span>
                         </div>
-                        <p className="text-[11px] text-navy/55 mt-0.5">
-                          {ig ? `@${ig}` : 'Sin Instagram'}
-                          {coach.avg_rating && Number(coach.avg_rating) > 0
-                            ? ` · ★ ${Number(coach.avg_rating).toFixed(1)}`
-                            : ''}
-                        </p>
+                        <div className="flex items-center flex-wrap gap-2 mt-0.5">
+                          <p className="text-[11px] text-navy/55">
+                            {ig ? `@${ig}` : 'Sin Instagram'}
+                            {coach.avg_rating && Number(coach.avg_rating) > 0
+                              ? ` · ★ ${Number(coach.avg_rating).toFixed(1)}`
+                              : ''}
+                          </p>
+                          {playlistUrl && (
+                            <a
+                              href={playlistUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-coral hover:underline"
+                            >
+                              <Music className="w-3 h-3 shrink-0" /> Playlist
+                              <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                            </a>
+                          )}
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
@@ -1887,7 +1989,13 @@ export default function MyStudioPortalPage() {
                 </div>
 
                 {/* Conteo en vivo de spots de la semana */}
-                <div className="grid grid-cols-2 gap-2 bg-cream/10 rounded-xl p-3">
+                <div
+                  className={`grid grid-cols-2 gap-2 rounded-xl p-3 ${
+                    lmStats.isSoldOut
+                      ? 'bg-coral/20 border border-coral/40'
+                      : 'bg-cream/10'
+                  }`}
+                >
                   <div>
                     <p className="text-[10px] uppercase tracking-wider text-cream/65">
                       Reclamados esta semana
@@ -1903,20 +2011,27 @@ export default function MyStudioPortalPage() {
                     <p className="text-[10px] uppercase tracking-wider text-cream/65">
                       Spots disponibles
                     </p>
-                    <p className="text-lg font-bold text-coral leading-tight mt-0.5">
-                      {lmStats.remainingSpots}
-                    </p>
+                    {lmStats.isSoldOut ? (
+                      <p className="text-xs font-bold text-coral leading-snug mt-1">
+                        Sin espacio en la semana
+                      </p>
+                    ) : (
+                      <p className="text-lg font-bold text-coral leading-tight mt-0.5">
+                        {lmStats.remainingSpots}
+                      </p>
+                    )}
                   </div>
                 </div>
 
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label className="block text-[9px] uppercase font-bold text-cream/65 mb-1">
-                      Cupo semanal
+                      Cupo (máx. {LAST_MINUTE_MAX_WEEKLY_CAP})
                     </label>
                     <input
                       type="number"
                       min={1}
+                      max={LAST_MINUTE_MAX_WEEKLY_CAP}
                       value={lmMaxDraft}
                       onChange={(e) => setLmMaxDraft(e.target.value)}
                       className="w-full px-2.5 py-2 rounded-xl bg-white/10 border border-cream/20 text-xs font-semibold text-cream outline-none"
@@ -1980,6 +2095,16 @@ export default function MyStudioPortalPage() {
                     </>
                   )}
                 </button>
+
+                {lmPromo && lmPromo.is_active && (
+                  <button
+                    type="button"
+                    onClick={() => handleTogglePromotionActive(lmPromo)}
+                    className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-white/10 border border-cream/20 text-cream/90 text-[11px] font-semibold hover:bg-coral/20 hover:border-coral/40 transition"
+                  >
+                    <Ban className="w-3.5 h-3.5 text-coral" /> Dar de baja / Cancelar Last Minute
+                  </button>
+                )}
               </form>
             );
           })()}
@@ -2070,9 +2195,18 @@ export default function MyStudioPortalPage() {
                 <input
                   type="number"
                   min={1}
+                  max={
+                    promoType === 'last_minute'
+                      ? LAST_MINUTE_MAX_WEEKLY_CAP
+                      : undefined
+                  }
                   value={promoMaxRedemptions}
                   onChange={(e) => setPromoMaxRedemptions(e.target.value)}
-                  placeholder="Límite canjes (opcional)"
+                  placeholder={
+                    promoType === 'last_minute'
+                      ? `Cupo semanal (máx. ${LAST_MINUTE_MAX_WEEKLY_CAP})`
+                      : 'Límite canjes (opcional)'
+                  }
                   className="w-full min-w-0 h-11 px-3 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none box-border"
                 />
               </div>
@@ -2150,7 +2284,7 @@ export default function MyStudioPortalPage() {
                               : 'bg-navy/10 text-navy/60'
                           }`}
                         >
-                          {promo.is_active ? 'Activa' : 'Pausada'}
+                          {promo.is_active ? 'Activa' : 'Dada de baja'}
                         </span>
                         {promo.discount_label && (
                           <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-coral text-white">
@@ -2177,33 +2311,36 @@ export default function MyStudioPortalPage() {
                         </p>
                       )}
                     </div>
+                  </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleTogglePromotionActive(promo)}
-                        className="p-1.5 rounded-lg bg-cream text-navy/70 hover:text-navy transition"
-                        title={
-                          promo.is_active
-                            ? 'Pausar promoción'
-                            : 'Activar promoción'
-                        }
-                      >
-                        {promo.is_active ? (
-                          <PauseCircle className="w-4 h-4" />
-                        ) : (
-                          <PlayCircle className="w-4 h-4" />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeletePromotion(promo)}
-                        className="p-1.5 rounded-lg bg-coral/10 text-coral hover:bg-coral hover:text-white transition"
-                        title="Eliminar promoción"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
+                  <div className="pt-2 border-t border-navy/5 flex items-center justify-end gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => handleTogglePromotionActive(promo)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition ${
+                        promo.is_active
+                          ? 'bg-cream text-navy hover:bg-amber-100 hover:text-amber-900'
+                          : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                      }`}
+                    >
+                      {promo.is_active ? (
+                        <>
+                          <Ban className="w-3.5 h-3.5" /> Dar de baja / Cancelar
+                        </>
+                      ) : (
+                        <>
+                          <PlayCircle className="w-3.5 h-3.5" /> Reactivar
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeletePromotion(promo)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-coral/10 text-coral text-[11px] font-semibold hover:bg-coral hover:text-white transition"
+                      title="Eliminar promoción"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Eliminar
+                    </button>
                   </div>
                 </div>
               ))
@@ -2451,7 +2588,7 @@ export default function MyStudioPortalPage() {
                         </p>
                       )}
 
-                      <div className="pt-1 flex items-center justify-between gap-2">
+                      <div className="pt-1.5 border-t border-navy/5 flex items-center justify-between gap-2 flex-wrap">
                         <span className="text-[10px] text-navy/45">
                           {item.published_at || item.created_at
                             ? new Date(
@@ -2463,12 +2600,24 @@ export default function MyStudioPortalPage() {
                               })
                             : ''}
                         </span>
-                        <Link
-                          href="/spot-news"
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-navy hover:text-coral transition"
-                        >
-                          Ver en Spot News <ExternalLink className="w-3 h-3" />
-                        </Link>
+                        <div className="flex items-center gap-3">
+                          <a
+                            href={`mailto:hola@orzaguide.com?subject=${encodeURIComponent(
+                              `Solicitar baja Spot News: ${activeStudio.name} — ${item.title || 'Mención'}`
+                            )}&body=${encodeURIComponent(
+                              `Hola equipo de Orza,\n\nSolicitamos dar de baja o actualizar nuestra mención en Spot News:\n- Estudio: ${activeStudio.name}\n- Publicación: ${item.title || item.id}\n\nMotivo:\n\n¡Gracias!`
+                            )}`}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-coral hover:underline"
+                          >
+                            <Mail className="w-3 h-3 shrink-0" /> Solicitar baja
+                          </a>
+                          <Link
+                            href="/spot-news"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-navy hover:text-coral transition"
+                          >
+                            Ver en Spot News <ExternalLink className="w-3 h-3" />
+                          </Link>
+                        </div>
                       </div>
                     </div>
                   );

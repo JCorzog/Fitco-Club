@@ -21,6 +21,8 @@ import {
   ExternalLink,
   Tag,
   Lock,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 
 function resolveNewsCategory(item) {
@@ -45,6 +47,14 @@ export default function SpotNewsPage() {
   const [activeTab, setActiveTab] = useState('promo_drop'); // 'promo_drop' | 'recovery_blog'
   const [loading, setLoading] = useState(true);
   const [copiedCode, setCopiedCode] = useState(null);
+  const [revealedCodes, setRevealedCodes] = useState({});
+
+  function toggleRevealCode(itemId) {
+    setRevealedCodes((prev) => ({
+      ...prev,
+      [itemId]: !prev[itemId],
+    }));
+  }
 
   useEffect(() => {
     async function loadSpotNews() {
@@ -378,35 +388,59 @@ export default function SpotNewsPage() {
                     </div>
                   )}
 
-                  {/* Código promocional (bloqueado con candado para visitantes sin sesión) */}
+                  {/* Código promocional (oculto por defecto con botón Mostrar/Ocultar para miembros; candado para visitantes) */}
                   {promoCode &&
-                    (isAuthenticated ? (
-                      <div className="flex items-center justify-between gap-2 bg-cream px-3 py-2 rounded-xl border border-coral/25">
-                        <div>
-                          <p className="text-[9px] uppercase tracking-wider text-navy/50 font-bold">
-                            {t.codeLabel}
-                          </p>
-                          <p className="text-xs font-mono font-bold text-navy tracking-wider">
-                            {promoCode}
-                          </p>
+                    (isAuthenticated ? (() => {
+                      const isRevealed = Boolean(revealedCodes[item.id]);
+                      const maskedCode = '•'.repeat(
+                        Math.min(10, Math.max(6, promoCode.length))
+                      );
+                      return (
+                        <div className="flex items-center justify-between gap-2 bg-cream px-3 py-2 rounded-xl border border-coral/25">
+                          <div className="min-w-0">
+                            <p className="text-[9px] uppercase tracking-wider text-navy/50 font-bold">
+                              {t.codeLabel}
+                            </p>
+                            <p className="text-xs font-mono font-bold text-navy tracking-wider truncate">
+                              {isRevealed ? promoCode : maskedCode}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => toggleRevealCode(item.id)}
+                              aria-label={isRevealed ? t.hideCode : t.showCode}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-navy/15 text-navy text-[11px] font-semibold hover:border-navy/40 transition shrink-0"
+                            >
+                              {isRevealed ? (
+                                <>
+                                  <EyeOff className="w-3.5 h-3.5" /> {t.hideCode}
+                                </>
+                              ) : (
+                                <>
+                                  <Eye className="w-3.5 h-3.5" /> {t.showCode}
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyCode(promoCode)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-navy text-cream text-[11px] font-semibold hover:bg-coral transition shrink-0"
+                            >
+                              {copiedCode === promoCode ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5" /> {t.copied}
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3.5 h-3.5" /> {t.copy}
+                                </>
+                              )}
+                            </button>
+                          </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyCode(promoCode)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-navy text-cream text-[11px] font-semibold hover:bg-coral transition shrink-0"
-                        >
-                          {copiedCode === promoCode ? (
-                            <>
-                              <Check className="w-3.5 h-3.5" /> {t.copied}
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3.5 h-3.5" /> {t.copy}
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    ) : (
+                      );
+                    })() : (
                       <div className="bg-navy text-cream px-3.5 py-3 rounded-xl border border-coral/35 space-y-2">
                         <div className="flex items-center gap-2">
                           <div className="w-7 h-7 rounded-lg bg-cream/15 text-coral flex items-center justify-center shrink-0">
