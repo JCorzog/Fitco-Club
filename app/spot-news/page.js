@@ -9,6 +9,7 @@ import {
 } from '../../lib/monetization';
 import { useOrzaLang, UI_COPY } from '../../lib/i18n';
 import OrzaBrandLink from '../../components/OrzaBrandLink';
+import LangToggle from '../../components/LangToggle';
 import BottomNav from '../../components/BottomNav';
 import {
   Newspaper,
@@ -38,7 +39,7 @@ function resolveNewsCategory(item) {
 }
 
 export default function SpotNewsPage() {
-  const { lang, setLang } = useOrzaLang();
+  const { lang } = useOrzaLang();
   const t = UI_COPY[lang]?.spotNews || UI_COPY.es.spotNews;
 
   const [items, setItems] = useState([]);
@@ -165,27 +166,7 @@ export default function SpotNewsPage() {
       <header className="mb-5">
         <div className="flex items-center justify-between gap-2 mb-3">
           <OrzaBrandLink variant="compact" />
-
-          <div className="inline-flex rounded-full bg-white border border-navy/15 p-0.5 text-[10px] font-bold shadow-2xs">
-            <button
-              type="button"
-              onClick={() => setLang('es')}
-              className={`px-2.5 py-1 rounded-full transition ${
-                lang === 'es' ? 'bg-navy text-cream' : 'text-navy/55'
-              }`}
-            >
-              ES
-            </button>
-            <button
-              type="button"
-              onClick={() => setLang('en')}
-              className={`px-2.5 py-1 rounded-full transition ${
-                lang === 'en' ? 'bg-navy text-cream' : 'text-navy/55'
-              }`}
-            >
-              EN
-            </button>
-          </div>
+          <LangToggle />
         </div>
 
         <div className="bg-navy text-cream rounded-3xl p-5 shadow-sm space-y-2">
@@ -254,6 +235,7 @@ export default function SpotNewsPage() {
             const studioSlug = linkedStudio?.slug || item.studio_slug || null;
             const authorName = item.author_name || item.author || null;
             const authorRole =
+              (lang === 'en' && item.author_role_en) ||
               item.author_role ||
               item.specialist_role ||
               item.author_title ||
@@ -261,10 +243,38 @@ export default function SpotNewsPage() {
             const promoCode =
               item.promo_code || item.coupon_code || item.code || null;
             const ctaUrl = normalizeExternalUrl(item.cta_url);
-            const ctaLabel = item.cta_label || t.openCta;
+            const rawCtaLabel =
+              (lang === 'en' && item.cta_label_en) || item.cta_label || '';
+            const normalizedRawCta = rawCtaLabel.trim().toLowerCase();
+            const ctaLabel =
+              !rawCtaLabel ||
+              (lang === 'en' && normalizedRawCta === 'aprovechar')
+                ? t.openCta
+                : lang === 'en' && normalizedRawCta === 'ver estudio'
+                ? t.viewStudio
+                : rawCtaLabel;
+            const titleText =
+              (lang === 'en' && item.title_en) || item.title || '';
             const summaryText =
-              item.summary || item.excerpt || item.description || null;
-            const bodyText = item.body || item.content || null;
+              (lang === 'en' && (item.summary_en || item.excerpt_en)) ||
+              item.summary ||
+              item.excerpt ||
+              item.description ||
+              null;
+            const bodyText =
+              (lang === 'en' && (item.body_en || item.content_en)) ||
+              item.body ||
+              item.content ||
+              null;
+            const rawTag = (lang === 'en' && item.tag_en) || item.tag || '';
+            const tagLabel =
+              !rawTag ||
+              (lang === 'en' &&
+                rawTag.trim().toLowerCase() === 'recovery & salud')
+                ? activeTab === 'promo_drop'
+                  ? t.tabPromos
+                  : t.tabRecovery
+                : rawTag;
             const coverSrc = item.image_url || item.cover_url || null;
             const dateStr = item.published_at || item.created_at || null;
 
@@ -277,7 +287,7 @@ export default function SpotNewsPage() {
                   <div className="relative h-40 w-full bg-navy">
                     <img
                       src={coverSrc}
-                      alt={item.title || 'Spot News'}
+                      alt={titleText || 'Spot News'}
                       onError={(e) => {
                         e.currentTarget.style.display = 'none';
                       }}
@@ -297,10 +307,7 @@ export default function SpotNewsPage() {
                         ) : (
                           <HeartPulse className="w-3 h-3" />
                         )}
-                        {item.tag ||
-                          (activeTab === 'promo_drop'
-                            ? t.tabPromos
-                            : t.tabRecovery)}
+                        {tagLabel}
                       </span>
                       {item.is_demo && (
                         <span className="text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-navy/10 text-navy/70">
@@ -325,7 +332,7 @@ export default function SpotNewsPage() {
                       className="text-xl font-semibold text-navy leading-snug"
                       style={{ fontFamily: 'var(--font-serif), serif' }}
                     >
-                      {item.title}
+                      {titleText}
                     </h2>
 
                     {summaryText && (

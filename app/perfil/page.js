@@ -20,6 +20,7 @@ import {
 } from '../../lib/storyCard';
 import { useOrzaLang, UI_COPY } from '../../lib/i18n';
 import OrzaBrandLink from '../../components/OrzaBrandLink';
+import LangToggle from '../../components/LangToggle';
 import BottomNav from '../../components/BottomNav';
 import {
   CreditCard,
@@ -58,11 +59,11 @@ const ZONES = [
   'Otra zona',
 ];
 
-const CLAIM_STATUS_LABELS = {
-  claimed: { label: 'Reclamado', style: 'bg-emerald-50 text-emerald-700' },
-  redeemed: { label: 'Canjeado ✓', style: 'bg-navy/10 text-navy/70' },
-  expired: { label: 'Expirado', style: 'bg-coral/15 text-coral' },
-  canceled: { label: 'Cancelado', style: 'bg-navy/10 text-navy/50' },
+const CLAIM_STATUS_STYLES = {
+  claimed: 'bg-emerald-50 text-emerald-700',
+  redeemed: 'bg-navy/10 text-navy/70',
+  expired: 'bg-coral/15 text-coral',
+  canceled: 'bg-navy/10 text-navy/50',
 };
 
 export default function PerfilPage() {
@@ -405,7 +406,7 @@ export default function PerfilPage() {
         email: email.trim(),
         password,
         options: {
-          data: { name: authName.trim() || 'Miembro Orza' },
+          data: { name: authName.trim() || profileCopy.memberFallbackName },
         },
       });
 
@@ -417,7 +418,7 @@ export default function PerfilPage() {
           msg.includes('exists')
         ) {
           setEmailInUse(true);
-          setAuthError('Correo en uso');
+          setAuthError(profileCopy.emailInUseError);
         } else {
           setAuthError(error.message);
         }
@@ -427,7 +428,7 @@ export default function PerfilPage() {
         data.user.identities.length === 0
       ) {
         setEmailInUse(true);
-        setAuthError('Correo en uso');
+        setAuthError(profileCopy.emailInUseError);
       } else if (data?.session && redirectTo) {
         setAuthLoading(false);
         router.push(redirectTo);
@@ -435,9 +436,7 @@ export default function PerfilPage() {
       } else {
         await loadUserAndProfile();
         if (!data?.session) {
-          setResetMessage(
-            '¡Cuenta creada! Revisa tu correo para confirmarla y luego inicia sesión.'
-          );
+          setResetMessage(profileCopy.signupConfirmMsg);
         }
       }
     } else {
@@ -446,7 +445,7 @@ export default function PerfilPage() {
         password,
       });
       if (error) {
-        setAuthError('Correo o contraseña incorrectos.');
+        setAuthError(profileCopy.invalidCredentialsError);
       } else if (redirectTo) {
         setAuthLoading(false);
         router.push(redirectTo);
@@ -464,7 +463,7 @@ export default function PerfilPage() {
     setResetMessage('');
 
     if (!email.trim()) {
-      setAuthError('Escribe tu correo electrónico arriba para enviarte el enlace.');
+      setAuthError(profileCopy.forgotEmailRequired);
       return;
     }
 
@@ -475,13 +474,9 @@ export default function PerfilPage() {
     setAuthLoading(false);
 
     if (error) {
-      setAuthError(
-        'No pudimos enviar el correo. Intenta de nuevo en unos minutos.'
-      );
+      setAuthError(profileCopy.forgotSendError);
     } else {
-      setResetMessage(
-        '¡Listo! Revisa tu correo (o spam) para restablecer tu contraseña.'
-      );
+      setResetMessage(profileCopy.forgotSendSuccess);
     }
   }
 
@@ -515,7 +510,7 @@ export default function PerfilPage() {
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
     } else {
-      alert('No se pudieron guardar tus preferencias: ' + error.message);
+      alert(profileCopy.savePrefsError + error.message);
     }
   }
 
@@ -544,7 +539,7 @@ export default function PerfilPage() {
   async function handleExportStory(type) {
     if (exportingStory) return;
     if (type === 'top4' && top4Studios.length === 0) {
-      alert('Agrega al menos 1 estudio en tu Top 4 para generar tu tarjeta.');
+      alert(profileCopy.needTop4Alert);
       return;
     }
 
@@ -552,7 +547,7 @@ export default function PerfilPage() {
     try {
       if (type === 'passport') {
         const blob = await generatePassportStoryBlob({
-          userName: name.trim() || 'Miembro Orza',
+          userName: name.trim() || profileCopy.memberFallbackName,
           uniqueCount: passportCount,
           totalRealStudios: Math.max(1, totalRealStudios),
           totalVisits: totalVisitsCount,
@@ -562,8 +557,8 @@ export default function PerfilPage() {
         await shareOrDownloadStoryBlob(
           blob,
           'mi-pasaporte-orza.png',
-          'Mi Pasaporte Orza · CDMX',
-          'Mi progreso en Orza — The Fitness Guide CDMX'
+          profileCopy.passportStoryTitle,
+          profileCopy.passportStoryText
         );
       } else {
         const blob = await generateTop4StoryBlob({
@@ -573,8 +568,8 @@ export default function PerfilPage() {
         await shareOrDownloadStoryBlob(
           blob,
           'mi-top4-orza.png',
-          'Mi Top 4 en Orza',
-          'Mi Top 4 de estudios en CDMX · Orza — The Fitness Guide'
+          profileCopy.top4StoryTitle,
+          profileCopy.top4StoryText
         );
       }
     } catch (err) {
@@ -599,12 +594,12 @@ export default function PerfilPage() {
     setSimulatingCheckin(false);
 
     if (error) {
-      alert('Error en simulación: ' + error.message);
+      alert(profileCopy.demoCheckinError + error.message);
       return;
     }
 
     await loadUserAndProfile();
-    alert('¡Check-in Demo registrado! (Marcado como is_demo = true)');
+    alert(profileCopy.demoCheckinSuccess);
   }
 
   const initials = name.trim()
@@ -629,42 +624,46 @@ export default function PerfilPage() {
       <header className="mb-6">
         <div className="flex items-center justify-between gap-2 mb-3">
           <OrzaBrandLink variant="compact" />
-          {user && (
-            <button
-              onClick={handleSignOut}
-              className="flex items-center gap-1.5 text-xs font-medium text-navy/55 hover:text-coral transition"
-            >
-              <LogOut className="w-3.5 h-3.5" /> Salir
-            </button>
-          )}
+          <div className="flex items-center gap-2.5">
+            <LangToggle />
+            {user && (
+              <button
+                onClick={handleSignOut}
+                className="flex items-center gap-1.5 text-xs font-medium text-navy/55 hover:text-coral transition"
+              >
+                <LogOut className="w-3.5 h-3.5" /> {profileCopy.signOut}
+              </button>
+            )}
+          </div>
         </div>
         <div>
           <p className="text-[10px] uppercase tracking-[0.2em] text-navy/50 mb-1">
-            Member Card
+            {profileCopy.eyebrow}
           </p>
           <h1
             className="text-3xl font-semibold text-navy leading-none"
             style={{ fontFamily: 'var(--font-serif), serif' }}
           >
-            Tu Perfil
+            {profileCopy.title}
           </h1>
         </div>
       </header>
 
       {loading ? (
-        <p className="text-center text-sm text-navy/50 py-16">Cargando perfil...</p>
+        <p className="text-center text-sm text-navy/50 py-16">
+          {profileCopy.loading}
+        </p>
       ) : !user ? (
         <div className="bg-white rounded-2xl p-5 border border-navy/5 shadow-sm">
           {redirectTo === '/top4' && (
             <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-cream border border-navy/10 text-[11px] text-navy/80">
-              Inicia sesión o crea tu cuenta para volver a tu <strong>Top 4</strong> y
-              compartirlo en Stories.
+              {profileCopy.redirectTop4Prefix} <strong>Top 4</strong>{' '}
+              {profileCopy.redirectTop4Suffix}
             </div>
           )}
           {redirectTo === '/spot-news' && (
             <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-cream border border-coral/25 text-[11px] text-navy/85">
-              Inicia sesión o crea tu cuenta gratis para desbloquear los códigos exclusivos de{' '}
-              <strong>Spot News</strong>.
+              {profileCopy.redirectSpotNewsPrefix} <strong>Spot News</strong>.
             </div>
           )}
 
@@ -682,7 +681,7 @@ export default function PerfilPage() {
                 !isSignUp ? 'bg-navy text-cream shadow-sm' : 'text-navy/60'
               }`}
             >
-              Iniciar sesión
+              {profileCopy.signInTab}
             </button>
             <button
               type="button"
@@ -697,7 +696,7 @@ export default function PerfilPage() {
                 isSignUp ? 'bg-navy text-cream shadow-sm' : 'text-navy/60'
               }`}
             >
-              Crear cuenta
+              {profileCopy.signUpTab}
             </button>
           </div>
 
@@ -705,12 +704,12 @@ export default function PerfilPage() {
             {isSignUp && (
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wider text-navy/55 mb-1">
-                  Nombre o apodo
+                  {profileCopy.nameLabel}
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="Ej. Alex"
+                  placeholder={profileCopy.namePlaceholder}
                   value={authName}
                   onChange={(e) => setAuthName(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-cream/60 border border-navy/10 text-sm text-navy focus:outline-none focus:border-navy"
@@ -720,12 +719,12 @@ export default function PerfilPage() {
 
             <div>
               <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-navy/55 mb-1">
-                <Mail className="w-3.5 h-3.5" /> Correo electrónico
+                <Mail className="w-3.5 h-3.5" /> {profileCopy.emailLabel}
               </label>
               <input
                 type="email"
                 required
-                placeholder="tu@correo.com"
+                placeholder={profileCopy.emailPlaceholder}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-cream/60 border border-navy/10 text-sm text-navy focus:outline-none focus:border-navy"
@@ -734,14 +733,14 @@ export default function PerfilPage() {
 
             <div>
               <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-navy/55 mb-1">
-                <Lock className="w-3.5 h-3.5" /> Contraseña
+                <Lock className="w-3.5 h-3.5" /> {profileCopy.passwordLabel}
               </label>
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
                   minLength={8}
-                  placeholder="Mínimo 8 caracteres"
+                  placeholder={profileCopy.passwordPlaceholder}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-cream/60 border border-navy/10 text-sm text-navy focus:outline-none focus:border-navy"
@@ -751,7 +750,9 @@ export default function PerfilPage() {
                   onClick={() => setShowPassword((prev) => !prev)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-navy/45 hover:text-navy transition"
                   aria-label={
-                    showPassword ? 'Ocultar contraseña' : 'Ver contraseña'
+                    showPassword
+                      ? profileCopy.hidePasswordAria
+                      : profileCopy.showPasswordAria
                   }
                 >
                   {showPassword ? (
@@ -772,7 +773,7 @@ export default function PerfilPage() {
                     onClick={switchToLoginFromNotice}
                     className="font-semibold underline text-navy whitespace-nowrap"
                   >
-                    Iniciar sesión
+                    {profileCopy.signInTab}
                   </button>
                 )}
               </div>
@@ -790,10 +791,10 @@ export default function PerfilPage() {
               className="w-full py-3 rounded-xl bg-navy text-cream text-xs font-semibold disabled:opacity-50 mt-2"
             >
               {authLoading
-                ? 'Procesando...'
+                ? profileCopy.processing
                 : isSignUp
-                ? 'Unirme a Orza'
-                : 'Entrar'}
+                ? profileCopy.joinOrza
+                : profileCopy.enter}
             </button>
 
             {!isSignUp && (
@@ -803,7 +804,7 @@ export default function PerfilPage() {
                 disabled={authLoading}
                 className="w-full text-center text-xs font-medium text-navy/60 hover:text-navy transition pt-1"
               >
-                ¿Olvidaste tu contraseña?
+                {profileCopy.forgotPassword}
               </button>
             )}
           </form>
@@ -821,7 +822,7 @@ export default function PerfilPage() {
                 </div>
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wider">
-                    Panel Maestro (
+                    {profileCopy.adminPanelTitle} (
                     {role === 'auditor'
                       ? 'Auditor'
                       : role === 'admin_2'
@@ -831,8 +832,8 @@ export default function PerfilPage() {
                   </p>
                   <p className="text-[11px] text-white/85">
                     {role === 'auditor'
-                      ? 'Auditoría Reales vs. Fake y bitácora'
-                      : 'Estadísticas, estudios, planes, firmas y moderación'}
+                      ? profileCopy.adminAuditorDesc
+                      : profileCopy.adminDefaultDesc}
                   </p>
                 </div>
               </div>
@@ -853,8 +854,8 @@ export default function PerfilPage() {
                   <div className="flex items-center gap-1.5">
                     <p className="text-xs font-bold uppercase tracking-wider">
                       {isDemoStudioAccount
-                        ? 'Portal Estudio (Modo Demo)'
-                        : 'Administrar mi Estudio'}
+                        ? profileCopy.studioPortalDemoTitle
+                        : profileCopy.studioPortalOwnerTitle}
                     </p>
                     {ownedStudiosCount > 0 && ownedTopPlan !== 'free' && (
                       <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-coral/15 text-coral">
@@ -864,8 +865,8 @@ export default function PerfilPage() {
                   </div>
                   <p className="text-[11px] text-navy/60">
                     {isDemoStudioAccount
-                      ? 'Simular promociones y estadísticas para ventas'
-                      : 'Drop-in, coaches, promociones y métricas reales'}
+                      ? profileCopy.studioPortalDemoDesc
+                      : profileCopy.studioPortalOwnerDesc}
                   </p>
                 </div>
               </div>
@@ -887,7 +888,7 @@ export default function PerfilPage() {
                     Spot News
                   </p>
                   <p className="text-[11px] text-cream/75">
-                    Promos & Drops · Recovery & Salud
+                    {profileCopy.spotNewsBannerSub}
                   </p>
                 </div>
               </div>
@@ -898,11 +899,10 @@ export default function PerfilPage() {
           {role === 'demo_user' && (
             <div className="mb-4 bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-2.5">
               <div className="flex items-center gap-1.5 text-amber-800 text-[10px] font-bold uppercase tracking-wider">
-                <Sparkles className="w-3.5 h-3.5" /> Entorno Demo User (Check-in
-                Fake)
+                <Sparkles className="w-3.5 h-3.5" /> {profileCopy.demoEnvTitle}
               </div>
               <p className="text-[11px] text-amber-900/80">
-                Simula visitas en vivo sin alterar los contadores reales ni el GPS.
+                {profileCopy.demoEnvDesc}
               </p>
               <div className="flex gap-2">
                 <select
@@ -923,7 +923,7 @@ export default function PerfilPage() {
                   className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-navy text-cream text-xs font-semibold shrink-0"
                 >
                   <Stamp className="w-3.5 h-3.5" />
-                  {simulatingCheckin ? '...' : 'Simular'}
+                  {simulatingCheckin ? '...' : profileCopy.simulateBtn}
                 </button>
               </div>
             </div>
@@ -941,11 +941,11 @@ export default function PerfilPage() {
                     className="text-xl font-semibold leading-tight truncate"
                     style={{ fontFamily: 'var(--font-serif), serif' }}
                   >
-                    {name.trim() || 'Miembro Orza'}
+                    {name.trim() || profileCopy.memberFallbackName}
                   </h2>
                   {role === 'ambassador' && (
                     <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded-full bg-coral text-white">
-                      Embajador
+                      {profileCopy.ambassadorBadge}
                     </span>
                   )}
                 </div>
@@ -994,7 +994,7 @@ export default function PerfilPage() {
             {/* Tarjeta Viral Stories 9:16 (1080x1920 PNG) */}
             <div className="mt-3.5 pt-3.5 border-t border-cream/10 space-y-2">
               <p className="text-[10px] uppercase tracking-[0.16em] text-cream/60 font-semibold">
-                Compartir en Stories (9:16 PNG)
+                {profileCopy.shareStoriesTitle}
               </p>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -1008,7 +1008,7 @@ export default function PerfilPage() {
                   ) : (
                     <Share2 className="w-3.5 h-3.5 text-coral" />
                   )}
-                  Pasaporte 9:16
+                  {profileCopy.passportStoryBtn}
                 </button>
 
                 <button
@@ -1022,7 +1022,7 @@ export default function PerfilPage() {
                   ) : (
                     <Share2 className="w-3.5 h-3.5" />
                   )}
-                  Top 4 9:16
+                  {profileCopy.top4StoryBtn}
                 </button>
               </div>
             </div>
@@ -1037,25 +1037,27 @@ export default function PerfilPage() {
                   className="text-xl font-semibold leading-none"
                   style={{ fontFamily: 'var(--font-serif), serif' }}
                 >
-                  Mis cupones
+                  {profileCopy.myCouponsTitle}
                 </h3>
               </div>
               <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-cream text-navy/70">
                 {promotionClaims.length}{' '}
-                {promotionClaims.length === 1 ? 'cupón' : 'cupones'}
+                {promotionClaims.length === 1
+                  ? profileCopy.couponSingular
+                  : profileCopy.couponPlural}
               </span>
             </div>
 
             {promotionClaims.length === 0 ? (
               <div className="p-3.5 rounded-xl bg-cream/60 text-center space-y-2">
                 <p className="text-xs text-navy/65">
-                  Aún no has reclamado cupones ni promociones de estudios.
+                  {profileCopy.emptyCoupons}
                 </p>
                 <Link
                   href="/"
                   className="inline-block text-[11px] font-semibold text-coral underline"
                 >
-                  Explorar estudios con promociones →
+                  {profileCopy.explorePromosCta}
                 </Link>
               </div>
             ) : (
@@ -1068,9 +1070,20 @@ export default function PerfilPage() {
                   const effectiveStatus = expiredByTime
                     ? 'expired'
                     : claim.status;
-                  const statusMeta =
-                    CLAIM_STATUS_LABELS[effectiveStatus] ||
-                    CLAIM_STATUS_LABELS.claimed;
+                  const statusLabelMap = {
+                    claimed: profileCopy.statusClaimed,
+                    redeemed: profileCopy.statusRedeemed,
+                    expired: profileCopy.statusExpired,
+                    canceled: profileCopy.statusCanceled,
+                  };
+                  const statusMeta = {
+                    label:
+                      statusLabelMap[effectiveStatus] ||
+                      profileCopy.statusClaimed,
+                    style:
+                      CLAIM_STATUS_STYLES[effectiveStatus] ||
+                      CLAIM_STATUS_STYLES.claimed,
+                  };
                   const countdown = claim.expires_at
                     ? formatExpirationCountdown(claim.expires_at, lang, nowTick)
                     : null;
@@ -1116,7 +1129,7 @@ export default function PerfilPage() {
                             )}
                           </div>
                           <p className="text-xs font-bold text-navy mt-1 leading-snug">
-                            {promo?.title || 'Promoción de estudio'}
+                            {promo?.title || profileCopy.studioPromoFallback}
                           </p>
                           {st && (
                             <Link
@@ -1140,12 +1153,16 @@ export default function PerfilPage() {
                           <Clock className="w-3.5 h-3.5 text-coral shrink-0" />
                           <span>
                             {countdown.expired
-                              ? lang === 'en'
-                                ? `Expired at ${countdown.timeLabel} CDMX`
-                                : `Expiró a las ${countdown.timeLabel} CDMX`
-                              : lang === 'en'
-                              ? `Expires in ${countdown.remainingLabel} · ${countdown.timeLabel} CDMX`
-                              : `Expira en ${countdown.remainingLabel} · ${countdown.timeLabel} CDMX`}
+                              ? profileCopy.expiredAtLabel.replace(
+                                  '{time}',
+                                  countdown.timeLabel
+                                )
+                              : profileCopy.expiresInLabel
+                                  .replace(
+                                    '{remaining}',
+                                    countdown.remainingLabel
+                                  )
+                                  .replace('{time}', countdown.timeLabel)}
                           </span>
                         </div>
                       )}
@@ -1171,11 +1188,13 @@ export default function PerfilPage() {
                           >
                             {copiedCode === promo.coupon_code ? (
                               <>
-                                <Check className="w-3.5 h-3.5" /> Copiado
+                                <Check className="w-3.5 h-3.5" />{' '}
+                                {profileCopy.copied}
                               </>
                             ) : (
                               <>
-                                <Copy className="w-3.5 h-3.5" /> Copiar
+                                <Copy className="w-3.5 h-3.5" />{' '}
+                                {profileCopy.copy}
                               </>
                             )}
                           </button>
@@ -1193,9 +1212,9 @@ export default function PerfilPage() {
 
                       {promo?.valid_until && !claim.expires_at && (
                         <p className="text-[10px] text-navy/50">
-                          Válido hasta{' '}
+                          {profileCopy.validUntil}{' '}
                           {new Date(promo.valid_until).toLocaleDateString(
-                            'es-MX',
+                            lang === 'en' ? 'en-US' : 'es-MX',
                             { day: 'numeric', month: 'short', year: 'numeric' }
                           )}
                         </p>
@@ -1212,16 +1231,17 @@ export default function PerfilPage() {
             <div className="mb-5 bg-white rounded-2xl p-4 border border-coral/25 shadow-sm space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5 text-coral text-[10px] font-bold uppercase tracking-wider">
-                  <Ticket className="w-3.5 h-3.5" /> Cortesías Embajador
+                  <Ticket className="w-3.5 h-3.5" /> {profileCopy.vouchersTitle}
                 </div>
                 <span className="text-[10px] font-semibold text-navy/50">
-                  {vouchers.filter((v) => !v.is_redeemed).length} disponibles
+                  {vouchers.filter((v) => !v.is_redeemed).length}{' '}
+                  {profileCopy.vouchersAvailable}
                 </span>
               </div>
 
               {vouchers.length === 0 ? (
                 <p className="text-xs text-navy/55">
-                  Aún no tienes códigos descubiertos asignados este mes.
+                  {profileCopy.vouchersEmpty}
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -1241,7 +1261,7 @@ export default function PerfilPage() {
                           </span>
                           {v.is_redeemed && (
                             <span className="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded bg-navy/10 text-navy/60">
-                              Canjeado
+                              {profileCopy.voucherRedeemed}
                             </span>
                           )}
                         </div>
@@ -1249,11 +1269,15 @@ export default function PerfilPage() {
                           {v.benefit_description}
                         </p>
                         <p className="text-[10px] text-navy/50">
-                          {v.studios?.name || 'Cualquier estudio aliado'} · Vence{' '}
-                          {new Date(v.expires_at).toLocaleDateString('es-MX', {
-                            day: 'numeric',
-                            month: 'short',
-                          })}
+                          {v.studios?.name || profileCopy.voucherAnyStudio} ·{' '}
+                          {profileCopy.voucherExpires}{' '}
+                          {new Date(v.expires_at).toLocaleDateString(
+                            lang === 'en' ? 'en-US' : 'es-MX',
+                            {
+                              day: 'numeric',
+                              month: 'short',
+                            }
+                          )}
                         </p>
                       </div>
 
@@ -1262,7 +1286,7 @@ export default function PerfilPage() {
                           type="button"
                           onClick={() => handleCopyCode(v.code)}
                           className="p-2 rounded-xl bg-navy text-cream hover:bg-coral transition shrink-0"
-                          title="Copiar código"
+                          title={profileCopy.copyCodeTitle}
                         >
                           {copiedCode === v.code ? (
                             <Check className="w-4 h-4" />
@@ -1287,12 +1311,12 @@ export default function PerfilPage() {
               className="text-xl font-semibold text-navy"
               style={{ fontFamily: 'var(--font-serif), serif' }}
             >
-              Tus preferencias
+              {profileCopy.preferencesTitle}
             </h3>
 
             <div>
               <label className="block text-[11px] font-semibold uppercase tracking-wider text-navy/55 mb-1.5">
-                Nombre o apodo
+                {profileCopy.nameLabel}
               </label>
               <input
                 type="text"
@@ -1304,7 +1328,8 @@ export default function PerfilPage() {
 
             <div>
               <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-navy/55 mb-1.5">
-                <CreditCard className="w-3.5 h-3.5" /> Membresía principal
+                <CreditCard className="w-3.5 h-3.5" />{' '}
+                {profileCopy.mainMembershipLabel}
               </label>
               <div className="grid grid-cols-2 gap-2">
                 {MEMBERSHIPS.map((m) => (
@@ -1318,7 +1343,9 @@ export default function PerfilPage() {
                         : 'bg-white text-navy/75 border-navy/10'
                     }`}
                   >
-                    {m}
+                    {m === 'Directo / Varias'
+                      ? profileCopy.directMembershipOption
+                      : m}
                   </button>
                 ))}
               </div>
@@ -1328,7 +1355,8 @@ export default function PerfilPage() {
             {selectableTiers.length > 0 && (
               <div>
                 <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-navy/55 mb-1.5">
-                  <Layers className="w-3.5 h-3.5" /> Tu nivel de {membership}
+                  <Layers className="w-3.5 h-3.5" />{' '}
+                  {profileCopy.yourTierOf.replace('{membership}', membership)}
                 </label>
                 <div className="flex flex-wrap gap-1.5">
                   {selectableTiers.map((tier) => {
@@ -1350,14 +1378,14 @@ export default function PerfilPage() {
                   })}
                 </div>
                 <p className="text-[10px] text-navy/50 mt-1.5">
-                  Usaremos tu nivel para activar el botón rápido &ldquo;Mi plan&rdquo; en Explorar y confirmar acceso en cada estudio.
+                  {profileCopy.tierHint}
                 </p>
               </div>
             )}
 
             <div>
               <label className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-navy/55 mb-1.5">
-                <MapPin className="w-3.5 h-3.5" /> Zona principal en CDMX
+                <MapPin className="w-3.5 h-3.5" /> {profileCopy.mainZoneLabel}
               </label>
               <select
                 value={homeZone}
@@ -1366,7 +1394,7 @@ export default function PerfilPage() {
               >
                 {ZONES.map((z) => (
                   <option key={z} value={z}>
-                    {z}
+                    {z === 'Otra zona' ? profileCopy.otherZoneOption : z}
                   </option>
                 ))}
               </select>
@@ -1380,10 +1408,10 @@ export default function PerfilPage() {
             >
               {saved ? (
                 <>
-                  <Check className="w-4 h-4" /> Cambios guardados
+                  <Check className="w-4 h-4" /> {profileCopy.changesSaved}
                 </>
               ) : (
-                'Guardar cambios'
+                profileCopy.saveChanges
               )}
             </button>
           </form>
