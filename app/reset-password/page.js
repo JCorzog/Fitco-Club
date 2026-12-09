@@ -3,10 +3,15 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '../../lib/supabase';
+import { useOrzaLang, UI_COPY } from '../../lib/i18n';
 import OrzaBrandLink from '../../components/OrzaBrandLink';
+import LangToggle from '../../components/LangToggle';
 
 export default function ResetPasswordPage() {
   const router = useRouter();
+  const { lang } = useOrzaLang();
+  const t = UI_COPY[lang]?.resetPassword || UI_COPY.es.resetPassword;
+
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
@@ -18,12 +23,12 @@ export default function ResetPasswordPage() {
     setError('');
 
     if (password.length < 8) {
-      setError('La contraseña debe tener al menos 8 caracteres.');
+      setError(t.minLenError);
       return;
     }
 
     if (password !== confirmPassword) {
-      setError('Las contraseñas no coinciden.');
+      setError(t.mismatchError);
       return;
     }
 
@@ -32,7 +37,7 @@ export default function ResetPasswordPage() {
     setLoading(false);
 
     if (error) {
-      setError('El enlace expiró o no es válido. Solicita uno nuevo.');
+      setError(t.expiredError);
     } else {
       setSuccess(true);
       setTimeout(() => router.push('/perfil'), 2500);
@@ -43,20 +48,26 @@ export default function ResetPasswordPage() {
     <div className="min-h-screen flex items-center justify-center p-4">
       <form
         onSubmit={handleUpdatePassword}
-        className="w-full max-w-md bg-white p-6 rounded-xl shadow space-y-4"
+        className="w-full max-w-md bg-white p-6 rounded-2xl border border-navy/10 shadow-sm space-y-4"
       >
-        <OrzaBrandLink variant="compact" />
-        <h1 className="text-xl font-bold">Nueva contraseña</h1>
+        <div className="flex items-center justify-between gap-2">
+          <OrzaBrandLink variant="compact" />
+          <LangToggle />
+        </div>
+        <h1
+          className="text-2xl font-semibold text-navy"
+          style={{ fontFamily: 'var(--font-serif), serif' }}
+        >
+          {t.title}
+        </h1>
 
         {success ? (
-          <p className="text-green-600 text-sm">
-            ¡Contraseña actualizada! Redirigiendo a tu perfil...
-          </p>
+          <p className="text-emerald-700 text-sm">{t.successMsg}</p>
         ) : (
           <>
             <div>
-              <label className="block text-sm font-medium mb-1">
-                Contraseña nueva (mín. 8 caracteres)
+              <label className="block text-xs font-semibold uppercase tracking-wider text-navy/60 mb-1">
+                {t.newPasswordLabel}
               </label>
               <input
                 type="password"
@@ -64,14 +75,14 @@ export default function ResetPasswordPage() {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full border rounded-lg p-2"
+                className="w-full border border-navy/15 bg-cream/50 rounded-xl p-2.5 text-sm text-navy outline-none focus:border-navy"
                 placeholder="••••••••"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium mb-1">
-                Confirmar contraseña
+              <label className="block text-xs font-semibold uppercase tracking-wider text-navy/60 mb-1">
+                {t.confirmPasswordLabel}
               </label>
               <input
                 type="password"
@@ -79,19 +90,19 @@ export default function ResetPasswordPage() {
                 required
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                className="w-full border rounded-lg p-2"
+                className="w-full border border-navy/15 bg-cream/50 rounded-xl p-2.5 text-sm text-navy outline-none focus:border-navy"
                 placeholder="••••••••"
               />
             </div>
 
-            {error && <p className="text-red-600 text-sm">{error}</p>}
+            {error && <p className="text-coral text-xs font-medium">{error}</p>}
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-black text-white py-2 rounded-lg font-medium disabled:opacity-50"
+              className="w-full bg-navy text-cream py-3 rounded-xl text-xs font-semibold disabled:opacity-50 hover:opacity-95 transition"
             >
-              {loading ? 'Guardando...' : 'Guardar contraseña'}
+              {loading ? t.saving : t.saveBtn}
             </button>
           </>
         )}
