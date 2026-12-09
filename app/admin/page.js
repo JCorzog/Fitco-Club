@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
 import { PLAN_TIERS } from '../../lib/monetization';
+import { matchesSearchTokens } from '../../lib/search';
 import OrzaBrandLink from '../../components/OrzaBrandLink';
 import {
   ArrowLeft,
@@ -704,16 +705,14 @@ export default function AdminPage() {
   const pendingApprovalsCount = approvals.filter((a) => a.status === 'pending').length;
   const displayedUsers = searchedUsers !== null ? searchedUsers : recentUsers;
 
-  const filteredStudios = studios.filter((s) => {
-    const q = studioQuery.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      (s.name || '').toLowerCase().includes(q) ||
-      (s.zone || '').toLowerCase().includes(q) ||
-      (s.slug || '').toLowerCase().includes(q) ||
-      (s.plan_tier || 'free').toLowerCase().includes(q)
-    );
-  });
+  const filteredStudios = studios.filter((s) =>
+    matchesSearchTokens(studioQuery, [
+      s.name,
+      s.zone,
+      s.slug,
+      s.plan_tier || 'free',
+    ])
+  );
 
   return (
     <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-16">

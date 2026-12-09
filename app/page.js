@@ -17,6 +17,7 @@ import {
   formatDropinPrice,
 } from '../lib/monetization';
 import { useOrzaLang, UI_COPY } from '../lib/i18n';
+import { matchesSearchTokens, normalizeSearchText } from '../lib/search';
 import StudioLogo from '../components/StudioLogo';
 import OrzaBrandLink from '../components/OrzaBrandLink';
 import LangToggle from '../components/LangToggle';
@@ -343,12 +344,13 @@ export default function Home() {
 
   const filtered = studiosWithDistance
     .filter((s) => {
-      const q = search.toLowerCase();
-      const matchSearch =
-        !q ||
-        s.name.toLowerCase().includes(q) ||
-        (s.disciplines || []).some((d) => d.toLowerCase().includes(q)) ||
-        (s.classes || []).some((c) => c.toLowerCase().includes(q));
+      const matchSearch = matchesSearchTokens(search, [
+        s.name,
+        s.zone,
+        s.address,
+        s.disciplines,
+        s.classes,
+      ]);
 
       const matchZone = zone === 'Todas' || s.zone === zone;
 
@@ -361,22 +363,24 @@ export default function Home() {
       const matchIntensity =
         minIntensity === 0 || (s.intensity_level || 0) >= minIntensity;
 
+      const normalizedSelectedDiscipline = normalizeSearchText(selectedDiscipline);
       const matchDiscipline =
-        !selectedDiscipline ||
+        !normalizedSelectedDiscipline ||
         (s.disciplines || []).some((d) =>
-          d.toLowerCase().includes(selectedDiscipline.toLowerCase())
+          normalizeSearchText(d).includes(normalizedSelectedDiscipline)
         ) ||
         (s.classes || []).some((c) =>
-          c.toLowerCase().includes(selectedDiscipline.toLowerCase())
+          normalizeSearchText(c).includes(normalizedSelectedDiscipline)
         );
 
       const matchAmenities =
         selectedAmenities.length === 0 ||
-        selectedAmenities.every((req) =>
-          (s.amenities || []).some((a) =>
-            a.toLowerCase().includes(req.toLowerCase())
-          )
-        );
+        selectedAmenities.every((req) => {
+          const normalizedReq = normalizeSearchText(req);
+          return (s.amenities || []).some((a) =>
+            normalizeSearchText(a).includes(normalizedReq)
+          );
+        });
 
       const matchPet = !petFriendlyOnly || Boolean(s.pet_friendly);
 
