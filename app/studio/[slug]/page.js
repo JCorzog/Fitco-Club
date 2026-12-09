@@ -95,6 +95,23 @@ function getDistanceInMeters(lat1, lon1, lat2, lon2) {
   return R * c;
 }
 
+function buildGoogleMapsUrl(studio) {
+  if (!studio) return null;
+  const name = String(studio.name || '').trim();
+  const address = String(studio.address || '').trim();
+  const zone = String(studio.zone || '').trim();
+  const isMetepec = zone.toLowerCase().includes('metepec');
+  const city = isMetepec ? 'Metepec, Estado de México' : 'CDMX, México';
+  const zonePart = isMetepec && zone.toLowerCase() === 'metepec' ? '' : zone;
+
+  const parts = [name, address, zonePart, city].filter(Boolean);
+  if (parts.length === 0) return null;
+
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+    parts.join(', ')
+  )}`;
+}
+
 function formatDistanceLabel(distanceMeters, studioCopy) {
   if (distanceMeters >= 1000) {
     return studioCopy.distanceKm.replace(
@@ -1033,14 +1050,10 @@ export default function StudioDetail() {
     Boolean(selectedCoachId && selectedCoachId !== '__other__') ||
     (selectedCoachId === '__other__' && coachName.trim().length > 0);
 
-  const googleMapsUrl =
-    typeof studio.lat === 'number' && typeof studio.lng === 'number'
-      ? `https://www.google.com/maps/search/?api=1&query=${studio.lat},${studio.lng}`
-      : studio.address || studio.zone
-      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-          `${studio.name} ${studio.address || studio.zone} CDMX`
-        )}`
-      : null;
+  const googleMapsUrl = buildGoogleMapsUrl(studio);
+  const isMetepecZone = String(studio.zone || '')
+    .toLowerCase()
+    .includes('metepec');
 
   const claimProfileCard = !studio.owner_id && effectivePlan === 'free' && (
     <section className="bg-cream/80 rounded-2xl p-4 border border-navy/10 text-center space-y-2">
@@ -1227,7 +1240,11 @@ export default function StudioDetail() {
                     {studioCopy.locationCardTitle}
                   </p>
                   <p className="text-xs font-semibold text-navy mt-0.5">
-                    {studio.zone} · CDMX
+                    {studio.zone
+                      ? `${studio.zone} · ${
+                          isMetepecZone ? 'Estado de México' : 'CDMX'
+                        }`
+                      : 'CDMX'}
                   </p>
                   {studio.address && (
                     <p className="text-[11px] text-navy/65 mt-0.5 leading-snug">
