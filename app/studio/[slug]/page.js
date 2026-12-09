@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '../../../lib/supabase';
 import { useOrzaLang, UI_COPY } from '../../../lib/i18n';
+import { SITE_EMAILS } from '../../../lib/constants';
 import StudioLogo from '../../../components/StudioLogo';
 import BottomNav from '../../../components/BottomNav';
 import {
@@ -1001,7 +1002,7 @@ export default function StudioDetail() {
       ? selectedCoachFilter.replace('legacy:', '')
       : coachesById[selectedCoachFilter]?.name || null;
 
-  const claimMailto = `mailto:hola@orzaguide.com?subject=${encodeURIComponent(
+  const claimMailto = `mailto:${SITE_EMAILS.studios}?subject=${encodeURIComponent(
     `Reclamar perfil: ${studio.name}`
   )}&body=${encodeURIComponent(
     `Hola equipo de Orza,\n\nSoy parte del equipo de ${studio.name} (${studio.zone}) y me gustaría reclamar nuestro perfil para actualizar el logo, fotos e información de membresías.\n\n¡Gracias!`

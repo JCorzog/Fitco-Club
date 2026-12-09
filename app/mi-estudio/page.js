@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '../../lib/supabase';
+import { SITE_EMAILS } from '../../lib/constants';
 import StudioLogo from '../../components/StudioLogo';
 import OrzaBrandLink from '../../components/OrzaBrandLink';
 import BottomNav from '../../components/BottomNav';
@@ -1062,13 +1063,13 @@ export default function MyStudioPortalPage() {
     new Set([...PRESET_AMENITIES, ...amenitiesDraft])
   );
 
-  const upgradeMailto = `mailto:hola@orzaguide.com?subject=${encodeURIComponent(
+  const upgradeMailto = `mailto:${SITE_EMAILS.studios}?subject=${encodeURIComponent(
     `Activar Plan Partner/Featured: ${activeStudio?.name || 'Mi Estudio'}`
   )}&body=${encodeURIComponent(
     `Hola equipo de Orza,\n\nMe interesa activar el plan Partner o Featured para ${activeStudio?.name || ''} (${activeStudio?.zone || ''}).\n\n¡Gracias!`
   )}`;
 
-  const spotNewsFeatureMailto = `mailto:hola@orzaguide.com?subject=${encodeURIComponent(
+  const spotNewsFeatureMailto = `mailto:${SITE_EMAILS.studios}?subject=${encodeURIComponent(
     `Solicitar feature en Spot News: ${activeStudio?.name || 'Mi Estudio'}`
   )}&body=${encodeURIComponent(
     `Hola equipo editorial de Orza,\n\nSomos ${activeStudio?.name || ''} (${activeStudio?.zone || ''}) y nos gustaría proponer una aparición en Spot News (Promos & Drops o Recovery & Salud).\n\nDetalles de nuestra propuesta:\n- \n\n¡Gracias!`
@@ -2602,7 +2603,7 @@ export default function MyStudioPortalPage() {
                         </span>
                         <div className="flex items-center gap-3">
                           <a
-                            href={`mailto:hola@orzaguide.com?subject=${encodeURIComponent(
+                            href={`mailto:${SITE_EMAILS.studios}?subject=${encodeURIComponent(
                               `Solicitar baja Spot News: ${activeStudio.name} — ${item.title || 'Mención'}`
                             )}&body=${encodeURIComponent(
                               `Hola equipo de Orza,\n\nSolicitamos dar de baja o actualizar nuestra mención en Spot News:\n- Estudio: ${activeStudio.name}\n- Publicación: ${item.title || item.id}\n\nMotivo:\n\n¡Gracias!`

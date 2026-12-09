@@ -1,4 +1,6 @@
 import './globals.css';
+import Footer from '../components/Footer';
+import { OrzaLangProvider } from '../lib/i18n';
 
 export const metadata = {
   metadataBase: new URL('https://www.orzaguide.com'),
@@ -51,10 +53,13 @@ export default function RootLayout({ children }) {
         />
       </head>
       <body
-        className="bg-cream text-navy antialiased pb-24"
+        className="bg-cream text-navy antialiased min-h-screen flex flex-col md:pb-16"
         style={{ fontFamily: 'var(--font-sans), sans-serif' }}
       >
-        {children}
+        <OrzaLangProvider>
+          <div className="flex-1">{children}</div>
+          <Footer />
+        </OrzaLangProvider>
       </body>
     </html>
   );

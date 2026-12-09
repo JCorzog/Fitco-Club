@@ -4,7 +4,9 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
 import { canSeeDemoStudios } from '../../lib/monetization';
+import { useOrzaLang, UI_COPY } from '../../lib/i18n';
 import OrzaBrandLink from '../../components/OrzaBrandLink';
+import LangToggle from '../../components/LangToggle';
 import BottomNav from '../../components/BottomNav';
 import {
   BookOpen,
@@ -17,11 +19,11 @@ import {
   ChevronUp,
 } from 'lucide-react';
 
-function formatVisitDate(dateStr) {
+function formatVisitDate(dateStr, lang = 'es') {
   if (!dateStr) return '';
   const [year, month, day] = dateStr.split('-').map(Number);
   const date = new Date(year, month - 1, day);
-  return date.toLocaleDateString('es-MX', {
+  return date.toLocaleDateString(lang === 'en' ? 'en-US' : 'es-MX', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -29,6 +31,9 @@ function formatVisitDate(dateStr) {
 }
 
 export default function PassportPage() {
+  const { lang } = useOrzaLang();
+  const t = UI_COPY[lang]?.passport || UI_COPY.es.passport;
+
   const [groupedStudios, setGroupedStudios] = useState([]);
   const [totalVisits, setTotalVisits] = useState(0);
   const [totalRealStudios, setTotalRealStudios] = useState(208);
@@ -207,17 +212,18 @@ export default function PassportPage() {
     <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-24">
       {/* Header */}
       <header className="mb-6">
-        <div className="mb-3">
+        <div className="flex items-center justify-between gap-2 mb-3">
           <OrzaBrandLink variant="compact" />
+          <LangToggle />
         </div>
         <p className="text-[10px] uppercase tracking-[0.2em] text-navy/50 mb-1">
-          CDMX Fitness Log
+          {t.eyebrow}
         </p>
         <h1
           className="text-3xl font-semibold text-navy leading-none"
           style={{ fontFamily: 'var(--font-serif), serif' }}
         >
-          Tu Passport
+          {t.title}
         </h1>
       </header>
 
@@ -230,10 +236,10 @@ export default function PassportPage() {
             </div>
             <div className="min-w-0">
               <p className="text-xs font-semibold text-navy">
-                Activa tu Pasaporte Orza
+                {t.guestBannerTitle}
               </p>
               <p className="text-[11px] text-navy/65 leading-snug mt-0.5">
-                Inicia sesión o crea tu cuenta gratis para registrar check-ins y llevar tu historial.
+                {t.guestBannerSubtitle}
               </p>
             </div>
           </div>
@@ -241,7 +247,7 @@ export default function PassportPage() {
             href="/perfil?redirect=/passport"
             className="px-3.5 py-2 rounded-xl bg-navy text-cream text-[11px] font-semibold shrink-0 hover:opacity-95 transition"
           >
-            Entrar
+            {t.signInBtn}
           </Link>
         </div>
       )}
@@ -251,7 +257,7 @@ export default function PassportPage() {
         <div className="flex items-end justify-between mb-3">
           <div>
             <p className="text-[11px] uppercase tracking-[0.15em] text-cream/60">
-              Estudios visitados
+              {t.studiosVisited}
             </p>
             <p className="text-3xl font-bold mt-0.5">
               {uniqueCount}{' '}
@@ -263,7 +269,8 @@ export default function PassportPage() {
 
           <div className="text-right">
             <span className="inline-block text-xs font-semibold px-3 py-1 rounded-full bg-cream/15">
-              {totalVisits} {totalVisits === 1 ? 'check-in' : 'check-ins'}
+              {totalVisits}{' '}
+              {totalVisits === 1 ? t.checkinSingular : t.checkinPlural}
             </span>
             <p className="text-[10px] text-cream/60 mt-1">{progress}% CDMX</p>
           </div>
@@ -279,23 +286,21 @@ export default function PassportPage() {
 
       {/* Lista de Estudios Agrupados */}
       {loading ? (
-        <p className="text-center text-sm text-navy/50 py-12">Cargando historial...</p>
+        <p className="text-center text-sm text-navy/50 py-12">{t.loading}</p>
       ) : groupedStudios.length === 0 ? (
         <div className="bg-white rounded-2xl p-8 text-center border border-navy/5 shadow-sm">
           <BookOpen className="w-8 h-8 text-navy/25 mx-auto mb-3" />
           <p className="text-sm font-medium text-navy mb-1">
-            Aún no tienes check-ins en tu Passport
+            {t.emptyTitle}
           </p>
           <p className="text-xs text-navy/60 mb-5">
-            {userId
-              ? 'Cuando estés en un estudio, entra a su perfil y registra tu visita del día.'
-              : 'Crea tu cuenta gratis para hacer check-in cuando visites tus estudios favoritos.'}
+            {userId ? t.emptyLoggedIn : t.emptyGuest}
           </p>
           <Link
             href={userId ? '/' : '/perfil?redirect=/passport'}
             className="inline-block px-5 py-2.5 rounded-full bg-navy text-cream text-xs font-semibold"
           >
-            {userId ? 'Explorar estudios' : 'Registrarse / Iniciar sesión'}
+            {userId ? t.exploreStudios : t.signUpOrIn}
           </Link>
         </div>
       ) : (
@@ -312,7 +317,9 @@ export default function PassportPage() {
                   <Link href={`/studio/${studio.slug}`} className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5 text-coral text-[11px] font-semibold mb-0.5">
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Última vez: {formatVisitDate(studio.lastVisited)}</span>
+                      <span>
+                        {t.lastVisit} {formatVisitDate(studio.lastVisited, lang)}
+                      </span>
                     </div>
                     <h2 className="font-semibold text-sm text-navy truncate">
                       {studio.name}
@@ -328,7 +335,7 @@ export default function PassportPage() {
                       setExpandedStudioId(isExpanded ? null : studio.id)
                     }
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-navy/5 hover:bg-navy/10 text-navy transition shrink-0"
-                    title="Ver historial de visitas"
+                    title={t.viewHistoryTitle}
                   >
                     <span className="text-xs font-bold">
                       {studio.visitCount}×
@@ -345,7 +352,7 @@ export default function PassportPage() {
                 {isExpanded && (
                   <div className="mt-3 pt-3 border-t border-navy/10 space-y-2">
                     <p className="text-[10px] uppercase tracking-[0.12em] text-navy/45 font-semibold">
-                      Historial de visitas ({studio.visitCount})
+                      {t.visitHistory} ({studio.visitCount})
                     </p>
                     {studio.visits.map((visit) => (
                       <div
@@ -354,12 +361,12 @@ export default function PassportPage() {
                       >
                         <span className="flex items-center gap-1.5">
                           <Calendar className="w-3.5 h-3.5 text-navy/45" />
-                          {formatVisitDate(visit.date)}
+                          {formatVisitDate(visit.date, lang)}
                         </span>
                         <button
                           onClick={() => removeSingleVisit(visit.entryId)}
                           className="text-navy/35 hover:text-coral transition p-1"
-                          title="Eliminar este check-in"
+                          title={t.deleteCheckinTitle}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

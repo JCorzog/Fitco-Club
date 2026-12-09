@@ -4,7 +4,9 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
 import { canSeeDemoStudios } from '../../lib/monetization';
+import { useOrzaLang, UI_COPY } from '../../lib/i18n';
 import OrzaBrandLink from '../../components/OrzaBrandLink';
+import LangToggle from '../../components/LangToggle';
 import BottomNav from '../../components/BottomNav';
 import {
   generateTop4StoryBlob as generateEditorialTop4Blob,
@@ -42,6 +44,9 @@ function getFallbackImage(name = '', disciplines = [], classes = []) {
 }
 
 export default function Top4Page() {
+  const { lang } = useOrzaLang();
+  const t = UI_COPY[lang]?.top4 || UI_COPY.es.top4;
+
   const [studios, setStudios] = useState([]);
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState(null);
@@ -144,8 +149,8 @@ export default function Top4Page() {
       await shareOrDownloadStoryBlob(
         blob,
         'mi-top4-orza.png',
-        'Mi Top 4 en Orza',
-        'Mi Top 4 de estudios en CDMX · Orza — The Fitness Guide'
+        t.shareTitle,
+        t.shareText
       );
     } catch (err) {
       if (err?.name !== 'AbortError') {
@@ -162,26 +167,27 @@ export default function Top4Page() {
     <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-24">
       {/* Header */}
       <header className="mb-6">
-        <div className="mb-3">
+        <div className="flex items-center justify-between gap-2 mb-3">
           <OrzaBrandLink variant="compact" />
+          <LangToggle />
         </div>
         <p className="text-[10px] uppercase tracking-[0.2em] text-navy/50 mb-1">
-          Curated Favorites
+          {t.eyebrow}
         </p>
         <h1
           className="text-3xl font-semibold text-navy leading-none"
           style={{ fontFamily: 'var(--font-serif), serif' }}
         >
-          Tu Top 4
+          {t.title}
         </h1>
         <p className="text-xs text-navy/60 mt-2">
-          Tus 4 estudios favoritos de CDMX, siempre a la mano.
+          {t.subtitle}
         </p>
       </header>
 
       {/* Grid 2x2 estilo Letterboxd */}
       {loading ? (
-        <p className="text-center text-sm text-navy/50 py-12">Cargando favoritos...</p>
+        <p className="text-center text-sm text-navy/50 py-12">{t.loading}</p>
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3.5">
@@ -198,10 +204,10 @@ export default function Top4Page() {
                       <Plus className="w-4 h-4" />
                     </div>
                     <span className="text-xs font-semibold text-navy/70">
-                      Lugar #{idx + 1}
+                      {t.slotLabel.replace('{num}', String(idx + 1))}
                     </span>
                     <span className="text-[11px] text-navy/45 mt-0.5">
-                      Elegir estudio
+                      {t.chooseStudio}
                     </span>
                   </Link>
                 );
@@ -252,7 +258,7 @@ export default function Top4Page() {
                   <button
                     onClick={() => removeFromTop4(studio.id)}
                     className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full bg-navy/75 text-cream flex items-center justify-center hover:bg-coral transition"
-                    title="Quitar del Top 4"
+                    title={t.removeTitle}
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -272,7 +278,7 @@ export default function Top4Page() {
                 {sharing ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    Generando tarjeta...
+                    {t.generatingCard}
                   </>
                 ) : (
                   <>
@@ -281,14 +287,12 @@ export default function Top4Page() {
                     ) : (
                       <Share2 className="w-4 h-4" />
                     )}
-                    Compartir en Stories ✦
+                    {t.shareStories}
                   </>
                 )}
               </button>
               <p className="text-[11px] text-center text-navy/50 mt-2">
-                {userId
-                  ? 'Formato vertical 9:16 listo para Instagram Stories'
-                  : 'Crea tu cuenta o inicia sesión para compartir tu tarjeta en Stories'}
+                {userId ? t.shareHintLoggedIn : t.shareHintGuest}
               </p>
             </div>
           )}
@@ -306,7 +310,7 @@ export default function Top4Page() {
               <button
                 onClick={() => setShowAuthModal(false)}
                 className="p-1.5 rounded-full bg-navy/5 text-navy hover:bg-navy/10 transition"
-                aria-label="Cerrar"
+                aria-label={t.modalCloseAria}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -316,12 +320,10 @@ export default function Top4Page() {
               className="text-2xl font-semibold text-navy leading-tight"
               style={{ fontFamily: 'var(--font-serif), serif' }}
             >
-              Regístrate para compartir tu Top 4
+              {t.modalTitle}
             </h2>
             <p className="text-xs text-navy/70 mt-2 leading-relaxed">
-              Crea tu cuenta gratis o inicia sesión para generar tu tarjeta de
-              Instagram Stories y guardar tu Top 4 y Pasaporte en todos tus
-              dispositivos. Tu selección actual ya está guardada.
+              {t.modalBody}
             </p>
 
             <div className="mt-5 flex flex-col gap-2.5">
@@ -329,13 +331,13 @@ export default function Top4Page() {
                 href="/perfil?redirect=/top4"
                 className="w-full py-3 px-4 rounded-xl bg-navy text-cream text-xs font-semibold text-center hover:opacity-95 transition"
               >
-                Registrarse / Iniciar sesión
+                {t.modalPrimaryBtn}
               </Link>
               <button
                 onClick={() => setShowAuthModal(false)}
                 className="w-full py-2.5 px-4 rounded-xl bg-white border border-navy/15 text-navy text-xs font-medium hover:bg-navy/5 transition"
               >
-                Seguir editando mi Top 4
+                {t.modalSecondaryBtn}
               </button>
             </div>
           </div>

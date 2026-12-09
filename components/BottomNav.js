@@ -24,7 +24,7 @@ export default function BottomNav() {
 
   return (
     <nav
-      aria-label="Navegación principal"
+      aria-label={navCopy.ariaLabel}
       className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur border-t border-navy/10"
     >
       <div className="max-w-md mx-auto grid grid-cols-5 items-end px-1 pt-2 pb-2.5 text-[10px] font-medium text-navy/50">
