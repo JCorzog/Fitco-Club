@@ -5,8 +5,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '../../lib/supabase';
 import { SITE_EMAILS } from '../../lib/constants';
+import { useOrzaLang, UI_COPY } from '../../lib/i18n';
 import StudioLogo from '../../components/StudioLogo';
 import OrzaBrandLink from '../../components/OrzaBrandLink';
+import LangToggle from '../../components/LangToggle';
 import BottomNav from '../../components/BottomNav';
 import {
   PLAN_TIERS,
@@ -95,6 +97,10 @@ function getCdmxCurrentMonth() {
 
 export default function MyStudioPortalPage() {
   const router = useRouter();
+  const { lang } = useOrzaLang();
+  const t = UI_COPY[lang]?.studioPortal || UI_COPY.es.studioPortal;
+  const dateLocale = lang === 'en' ? 'en-US' : 'es-MX';
+
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState(null);
   const [isAdminUser, setIsAdminUser] = useState(false);
@@ -1014,7 +1020,7 @@ export default function MyStudioPortalPage() {
   if (loading) {
     return (
       <main className="max-w-md mx-auto min-h-screen px-4 py-16 text-center text-sm text-navy/50">
-        Cargando portal de estudio...
+        {t.loading}
       </main>
     );
   }
@@ -1022,8 +1028,9 @@ export default function MyStudioPortalPage() {
   if (!userId || ownedStudios.length === 0) {
     return (
       <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-24">
-        <div className="mb-10">
+        <div className="flex items-center justify-between gap-2 mb-10">
           <OrzaBrandLink variant="compact" />
+          <LangToggle />
         </div>
         <div className="text-center">
           <AlertTriangle className="w-10 h-10 text-coral mx-auto mb-3" />
@@ -1031,18 +1038,16 @@ export default function MyStudioPortalPage() {
             className="text-2xl font-semibold text-navy mb-2"
             style={{ fontFamily: 'var(--font-serif), serif' }}
           >
-            Portal de Estudios Aliados
+            {t.gateTitle}
           </h1>
           <p className="text-xs text-navy/65 max-w-xs mx-auto leading-relaxed mb-6">
-            {!userId
-              ? 'Inicia sesión con la cuenta vinculada a tu estudio para administrar tu ficha, coaches, promociones y consultar métricas.'
-              : 'Tu cuenta aún no tiene un estudio asignado. Reclama el perfil de tu estudio en Orza para activar tu portal.'}
+            {!userId ? t.gateGuestDesc : t.gateNoStudioDesc}
           </p>
           <Link
             href="/perfil"
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-navy text-cream text-xs font-semibold"
           >
-            <ArrowLeft className="w-3.5 h-3.5" /> Ir a Perfil
+            <ArrowLeft className="w-3.5 h-3.5" /> {t.goToProfile}
           </Link>
         </div>
         <BottomNav />
@@ -1081,13 +1086,14 @@ export default function MyStudioPortalPage() {
       <header>
         <div className="flex items-center justify-between gap-2 mb-3">
           <OrzaBrandLink variant="compact" />
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            <LangToggle />
             {isAdminUser && (
               <Link
                 href="/perfil"
                 className="inline-flex items-center gap-1 text-xs font-medium text-navy/60 hover:text-navy transition"
               >
-                <ArrowLeft className="w-3.5 h-3.5" /> Perfil
+                <ArrowLeft className="w-3.5 h-3.5" /> {t.profileLink}
               </Link>
             )}
             <button
@@ -1095,18 +1101,19 @@ export default function MyStudioPortalPage() {
               onClick={handleSignOut}
               className="inline-flex items-center gap-1 text-xs font-medium text-navy/55 hover:text-coral transition"
             >
-              <LogOut className="w-3.5 h-3.5" /> Salir
+              <LogOut className="w-3.5 h-3.5" /> {t.signOut}
             </button>
           </div>
         </div>
         <div className="flex items-center gap-2 text-coral text-[10px] font-bold uppercase tracking-[0.2em] mb-1">
-          <Building2 className="w-3.5 h-3.5" /> Portal B2B · {currentMonthLabel}
+          <Building2 className="w-3.5 h-3.5" /> {t.portalEyebrow} ·{' '}
+          {currentMonthLabel}
         </div>
         <h1
           className="text-3xl font-semibold text-navy leading-none"
           style={{ fontFamily: 'var(--font-serif), serif' }}
         >
-          Mi Estudio
+          {t.pageTitle}
         </h1>
       </header>
 
@@ -1114,7 +1121,7 @@ export default function MyStudioPortalPage() {
       {ownedStudios.length > 1 && (
         <div className="bg-white rounded-2xl p-3.5 border border-navy/10 shadow-xs">
           <label className="block text-[10px] font-bold uppercase tracking-wider text-navy/50 mb-1.5">
-            Sucursal administrada
+            {t.managedBranch}
           </label>
           <select
             value={selectedStudioId}
@@ -1155,7 +1162,7 @@ export default function MyStudioPortalPage() {
             href={`/studio/${activeStudio.slug}`}
             className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-cream text-navy text-xs font-semibold hover:opacity-95 transition"
           >
-            Ver mi ficha pública <ExternalLink className="w-3.5 h-3.5 text-coral" />
+            {t.viewPublicListing} <ExternalLink className="w-3.5 h-3.5 text-coral" />
           </Link>
 
           <div className="pt-3 border-t border-cream/15 flex items-center justify-between gap-2">
@@ -1175,20 +1182,20 @@ export default function MyStudioPortalPage() {
                   ) : effectivePlan === 'partner' ? (
                     <BadgeCheck className="w-3 h-3" />
                   ) : null}
-                  Plan {planMeta.label}
+                  {t.planPrefix} {planMeta.label}
                 </span>
                 {activeStudio.featured_until && effectivePlan === 'featured' && (
                   <span className="text-[10px] text-cream/70">
-                    hasta{' '}
+                    {t.untilPrefix}{' '}
                     {new Date(activeStudio.featured_until).toLocaleDateString(
-                      'es-MX',
+                      dateLocale,
                       { day: 'numeric', month: 'short', year: 'numeric' }
                     )}
                   </span>
                 )}
               </div>
               <p className="text-[11px] text-cream/75 mt-1 leading-snug">
-                {planMeta.summary}
+                {lang === 'en' ? planMeta.summaryEn || planMeta.summary : planMeta.summary}
               </p>
             </div>
 
@@ -1197,7 +1204,7 @@ export default function MyStudioPortalPage() {
               onClick={() => setShowPlanDetails((prev) => !prev)}
               className="text-[11px] font-semibold text-cream/90 underline shrink-0"
             >
-              {showPlanDetails ? 'Ocultar' : 'Ver planes'}
+              {showPlanDetails ? t.hidePlans : t.viewPlans}
             </button>
           </div>
 
@@ -1206,6 +1213,8 @@ export default function MyStudioPortalPage() {
               {['free', 'partner', 'featured'].map((tierKey) => {
                 const info = PLAN_TIERS[tierKey];
                 const isCurrent = effectivePlan === tierKey;
+                const benefitsList =
+                  lang === 'en' ? info.benefitsEn || info.benefits : info.benefits;
                 return (
                   <div
                     key={tierKey}
@@ -1221,12 +1230,12 @@ export default function MyStudioPortalPage() {
                       </span>
                       {isCurrent && (
                         <span className="text-[9px] uppercase font-bold px-2 py-0.5 rounded-full bg-coral text-white">
-                          Plan actual
+                          {t.currentPlanBadge}
                         </span>
                       )}
                     </div>
                     <ul className="space-y-1 text-[11px] text-cream/80">
-                      {info.benefits.map((b) => (
+                      {benefitsList.map((b) => (
                         <li key={b} className="flex items-start gap-1.5">
                           <Check className="w-3 h-3 text-coral shrink-0 mt-0.5" />
                           <span>{b}</span>
@@ -1242,7 +1251,7 @@ export default function MyStudioPortalPage() {
                   href={upgradeMailto}
                   className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-coral text-white text-xs font-semibold hover:opacity-95 transition"
                 >
-                  <Mail className="w-3.5 h-3.5" /> Solicitar upgrade de plan
+                  <Mail className="w-3.5 h-3.5" /> {t.requestUpgrade}
                 </a>
               )}
             </div>
@@ -1257,7 +1266,7 @@ export default function MyStudioPortalPage() {
             {monthCheckinsCount}
           </p>
           <p className="text-[10px] uppercase tracking-wider text-navy/55 mt-1.5">
-            Check-ins reales
+            {t.metricCheckins}
           </p>
         </div>
 
@@ -1266,7 +1275,7 @@ export default function MyStudioPortalPage() {
             {monthUniqueUsersCount}
           </p>
           <p className="text-[10px] uppercase tracking-wider text-navy/55 mt-1.5">
-            Atletas únicos
+            {t.metricAthletes}
           </p>
         </div>
 
@@ -1275,7 +1284,7 @@ export default function MyStudioPortalPage() {
             {monthRedemptionsCount}
           </p>
           <p className="text-[10px] uppercase tracking-wider text-navy/55 mt-1.5">
-            Canjes meta
+            {t.metricRedemptions}
           </p>
         </div>
 
@@ -1284,7 +1293,7 @@ export default function MyStudioPortalPage() {
             {monthPromoClaimsCount}
           </p>
           <p className="text-[10px] uppercase tracking-wider text-navy/55 mt-1.5">
-            Cupones mes
+            {t.metricCoupons}
           </p>
         </div>
       </section>
@@ -1298,7 +1307,7 @@ export default function MyStudioPortalPage() {
             activeTab === 'operacion' ? 'bg-navy text-cream' : 'text-navy/60'
           }`}
         >
-          <SlidersHorizontal className="w-3.5 h-3.5" /> Operación
+          <SlidersHorizontal className="w-3.5 h-3.5" /> {t.tabOperation}
         </button>
         <button
           type="button"
@@ -1307,7 +1316,7 @@ export default function MyStudioPortalPage() {
             activeTab === 'coaches' ? 'bg-navy text-cream' : 'text-navy/60'
           }`}
         >
-          <Users className="w-3.5 h-3.5" /> Coaches ({coaches.length})
+          <Users className="w-3.5 h-3.5" /> {t.tabCoaches} ({coaches.length})
         </button>
         <button
           type="button"
@@ -1316,7 +1325,7 @@ export default function MyStudioPortalPage() {
             activeTab === 'promociones' ? 'bg-navy text-cream' : 'text-navy/60'
           }`}
         >
-          <Ticket className="w-3.5 h-3.5" /> Promos ({promotions.length})
+          <Ticket className="w-3.5 h-3.5" /> {t.tabPromos} ({promotions.length})
         </button>
       </div>
 
@@ -1332,12 +1341,12 @@ export default function MyStudioPortalPage() {
                   className="text-xl font-semibold leading-none"
                   style={{ fontFamily: 'var(--font-serif), serif' }}
                 >
-                  Clase suelta (Drop-in)
+                  {t.dropinTitle}
                 </h2>
               </div>
               {isPaidPlan && (
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-coral/15 text-coral">
-                  Destacado
+                  {t.featuredBadge}
                 </span>
               )}
             </div>
@@ -1345,7 +1354,7 @@ export default function MyStudioPortalPage() {
             <div className="grid grid-cols-3 gap-2">
               <div className="col-span-2">
                 <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
-                  Precio clase suelta
+                  {t.dropinPriceLabel}
                 </label>
                 <input
                   type="number"
@@ -1353,13 +1362,13 @@ export default function MyStudioPortalPage() {
                   step="1"
                   value={dropinPriceDraft}
                   onChange={(e) => setDropinPriceDraft(e.target.value)}
-                  placeholder="Ej. 380"
+                  placeholder={t.dropinPricePlaceholder}
                   className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
                 />
               </div>
               <div>
                 <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
-                  Moneda
+                  {t.currencyLabel}
                 </label>
                 <select
                   value={dropinCurrencyDraft}
@@ -1374,26 +1383,26 @@ export default function MyStudioPortalPage() {
 
             <div>
               <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
-                Link directo de reserva / compra
+                {t.dropinUrlLabel}
               </label>
               <input
                 type="url"
                 value={dropinUrlDraft}
                 onChange={(e) => setDropinUrlDraft(e.target.value)}
-                placeholder="https://tuestudio.com/reservar"
+                placeholder={t.dropinUrlPlaceholder}
                 className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
               />
             </div>
 
             <div>
               <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
-                Notas de clase suelta
+                {t.dropinNotesLabel}
               </label>
               <textarea
                 rows={2}
                 value={dropinNotesDraft}
                 onChange={(e) => setDropinNotesDraft(e.target.value)}
-                placeholder="Ej. Incluye préstamo de zapatos, agua y toalla en tu primera visita."
+                placeholder={t.dropinNotesPlaceholder}
                 className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none resize-none"
               />
             </div>
@@ -1407,26 +1416,26 @@ export default function MyStudioPortalPage() {
                 className="text-xl font-semibold leading-none"
                 style={{ fontFamily: 'var(--font-serif), serif' }}
               >
-                Perfil operativo y fotos
+                {t.profilePhotosTitle}
               </h2>
             </div>
 
             <div>
               <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
-                Mensaje / Vibe en tu ficha
+                {t.vibeLabel}
               </label>
               <textarea
                 rows={3}
                 value={styleVibeDraft}
                 onChange={(e) => setStyleVibeDraft(e.target.value)}
-                placeholder="Describe la energía de tu estudio, música o qué distingue a tu comunidad..."
+                placeholder={t.vibePlaceholder}
                 className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none resize-none"
               />
             </div>
 
             <div>
               <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
-                URL de foto de portada
+                {t.coverUrlLabel}
               </label>
               <input
                 type="url"
@@ -1440,7 +1449,7 @@ export default function MyStudioPortalPage() {
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
-                  URL de logo oficial
+                  {t.logoUrlLabel}
                 </label>
                 <input
                   type="url"
@@ -1452,7 +1461,7 @@ export default function MyStudioPortalPage() {
               </div>
               <div>
                 <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
-                  Sitio web oficial
+                  {t.websiteUrlLabel}
                 </label>
                 <input
                   type="url"
@@ -1467,25 +1476,25 @@ export default function MyStudioPortalPage() {
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
-                  Ventana de reserva
+                  {t.bookingWindowLabel}
                 </label>
                 <input
                   type="text"
                   value={bookingWindowDraft}
                   onChange={(e) => setBookingWindowDraft(e.target.value)}
-                  placeholder="Ej. 7 días antes"
+                  placeholder={t.bookingWindowPlaceholder}
                   className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
                 />
               </div>
               <div>
                 <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
-                  Cancelación
+                  {t.cancellationLabel}
                 </label>
                 <input
                   type="text"
                   value={cancellationPolicyDraft}
                   onChange={(e) => setCancellationPolicyDraft(e.target.value)}
-                  placeholder="Ej. 12h antes sin cargo"
+                  placeholder={t.cancellationPlaceholder}
                   className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
                 />
               </div>
@@ -1493,7 +1502,7 @@ export default function MyStudioPortalPage() {
 
             <div className="flex items-center justify-between bg-cream/60 px-3 py-2.5 rounded-xl">
               <span className="text-xs font-medium text-navy">
-                ¿Requiere equipo especial?
+                {t.equipmentQuestion}
               </span>
               <input
                 type="checkbox"
@@ -1507,7 +1516,7 @@ export default function MyStudioPortalPage() {
               type="text"
               value={equipmentDetailsDraft}
               onChange={(e) => setEquipmentDetailsDraft(e.target.value)}
-              placeholder="Detalle de equipo (ej. Calcetines antiderrapantes, guantes...)"
+              placeholder={t.equipmentPlaceholder}
               className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
             />
           </section>
@@ -1520,13 +1529,13 @@ export default function MyStudioPortalPage() {
                 className="text-xl font-semibold leading-none"
                 style={{ fontFamily: 'var(--font-serif), serif' }}
               >
-                Disciplinas y clases disponibles
+                {t.disciplinesTitle}
               </h2>
             </div>
 
             <div>
               <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1.5">
-                Disciplinas principales
+                {t.mainDisciplinesLabel}
               </label>
               <div className="flex flex-wrap gap-1.5">
                 {allDisciplineChips.map((item) => {
@@ -1560,7 +1569,7 @@ export default function MyStudioPortalPage() {
                     handleAddCustomDiscipline();
                   }
                 }}
-                placeholder="Agregar otra disciplina..."
+                placeholder={t.addDisciplinePlaceholder}
                 className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
               />
               <button
@@ -1568,19 +1577,19 @@ export default function MyStudioPortalPage() {
                 onClick={handleAddCustomDiscipline}
                 className="px-3 py-2 rounded-xl bg-navy/10 text-navy text-xs font-semibold hover:bg-navy hover:text-cream transition shrink-0"
               >
-                + Añadir
+                {t.addBtn}
               </button>
             </div>
 
             <div>
               <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
-                Clases disponibles (separadas por coma)
+                {t.classesLabel}
               </label>
               <input
                 type="text"
                 value={classesDraft}
                 onChange={(e) => setClassesDraft(e.target.value)}
-                placeholder="Ej. Reformer Sculpt, Full Body HIIT, Power Yoga"
+                placeholder={t.classesPlaceholder}
                 className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
               />
             </div>
@@ -1594,7 +1603,7 @@ export default function MyStudioPortalPage() {
                 className="text-xl font-semibold leading-none"
                 style={{ fontFamily: 'var(--font-serif), serif' }}
               >
-                Amenities
+                {t.amenitiesTitle}
               </h2>
             </div>
 
@@ -1641,7 +1650,7 @@ export default function MyStudioPortalPage() {
                     handleAddCustomAmenity();
                   }
                 }}
-                placeholder="Otro amenity (ej. Valet Parking, Sala Infrarroja)..."
+                placeholder={t.addAmenityPlaceholder}
                 className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
               />
               <button
@@ -1649,7 +1658,7 @@ export default function MyStudioPortalPage() {
                 onClick={handleAddCustomAmenity}
                 className="px-3 py-2 rounded-xl bg-navy/10 text-navy text-xs font-semibold hover:bg-navy hover:text-cream transition shrink-0"
               >
-                + Añadir
+                {t.addBtn}
               </button>
             </div>
           </section>
@@ -1660,7 +1669,7 @@ export default function MyStudioPortalPage() {
               className="text-xl font-semibold text-navy leading-none"
               style={{ fontFamily: 'var(--font-serif), serif' }}
             >
-              Membresías aceptadas
+              {t.membershipsTitle}
             </h2>
 
             <div className="p-3 rounded-xl bg-cream/60 space-y-2">
@@ -1673,7 +1682,7 @@ export default function MyStudioPortalPage() {
                 >
                   {WELLHUB_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>
-                      {opt === 'No' ? 'No disponible' : opt}
+                      {opt === 'No' ? t.notAvailableOption : opt}
                     </option>
                   ))}
                 </select>
@@ -1682,7 +1691,7 @@ export default function MyStudioPortalPage() {
                 type="text"
                 value={wellhubRulesDraft}
                 onChange={(e) => setWellhubRulesDraft(e.target.value)}
-                placeholder="Reglas Wellhub (ej. reserva previa, horarios, restricciones...)"
+                placeholder={t.wellhubRulesPlaceholder}
                 className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-navy/10 text-xs text-navy outline-none"
               />
             </div>
@@ -1697,7 +1706,7 @@ export default function MyStudioPortalPage() {
                 >
                   {TOTALPASS_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>
-                      {opt === 'No' ? 'No disponible' : opt}
+                      {opt === 'No' ? t.notAvailableOption : opt}
                     </option>
                   ))}
                 </select>
@@ -1706,7 +1715,7 @@ export default function MyStudioPortalPage() {
                 type="text"
                 value={totalpassRulesDraft}
                 onChange={(e) => setTotalpassRulesDraft(e.target.value)}
-                placeholder="Reglas TotalPass..."
+                placeholder={t.totalpassRulesPlaceholder}
                 className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-navy/10 text-xs text-navy outline-none"
               />
             </div>
@@ -1722,9 +1731,9 @@ export default function MyStudioPortalPage() {
                   {FITPASS_SELECT_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>
                       {opt === 'No'
-                        ? 'No disponible'
+                        ? t.notAvailableOption
                         : opt === 'Incluido'
-                        ? 'Incluido (general)'
+                        ? t.includedOption
                         : opt}
                     </option>
                   ))}
@@ -1734,7 +1743,7 @@ export default function MyStudioPortalPage() {
                 type="text"
                 value={fitpassRulesDraft}
                 onChange={(e) => setFitpassRulesDraft(e.target.value)}
-                placeholder="Reglas Fitpass..."
+                placeholder={t.fitpassRulesPlaceholder}
                 className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-navy/10 text-xs text-navy outline-none"
               />
             </div>
@@ -1748,12 +1757,12 @@ export default function MyStudioPortalPage() {
           >
             {savedNotice ? (
               <>
-                <Check className="w-4 h-4" /> Cambios guardados en Orza
+                <Check className="w-4 h-4" /> {t.changesSavedBtn}
               </>
             ) : (
               <>
                 <Save className="w-4 h-4" />{' '}
-                {saving ? 'Guardando...' : 'Guardar datos operativos y Drop-in'}
+                {saving ? t.saving : t.saveOperationBtn}
               </>
             )}
           </button>
@@ -1773,7 +1782,7 @@ export default function MyStudioPortalPage() {
                 className="text-xl font-semibold leading-none"
                 style={{ fontFamily: 'var(--font-serif), serif' }}
               >
-                Agregar coach
+                {t.addCoachTitle}
               </h2>
             </div>
 
@@ -1783,14 +1792,14 @@ export default function MyStudioPortalPage() {
                 required
                 value={newCoachName}
                 onChange={(e) => setNewCoachName(e.target.value)}
-                placeholder="Nombre del coach *"
+                placeholder={t.coachNamePlaceholder}
                 className="px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
               />
               <input
                 type="text"
                 value={newCoachIg}
                 onChange={(e) => setNewCoachIg(e.target.value)}
-                placeholder="Instagram (@usuario)"
+                placeholder={t.coachIgPlaceholder}
                 className="px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
               />
             </div>
@@ -1799,7 +1808,7 @@ export default function MyStudioPortalPage() {
               type="text"
               value={newCoachDisciplines}
               onChange={(e) => setNewCoachDisciplines(e.target.value)}
-              placeholder="Disciplinas separadas por coma (ej. Pilates, Barre)"
+              placeholder={t.coachDisciplinesPlaceholder}
               className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
             />
 
@@ -1807,7 +1816,7 @@ export default function MyStudioPortalPage() {
               type="text"
               value={newCoachVibes}
               onChange={(e) => setNewCoachVibes(e.target.value)}
-              placeholder="Vibes separados por coma (ej. Reggaeton, Intenso, Técnico)"
+              placeholder={t.coachVibesPlaceholder}
               className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
             />
 
@@ -1815,7 +1824,7 @@ export default function MyStudioPortalPage() {
               type="url"
               value={newCoachAvatar}
               onChange={(e) => setNewCoachAvatar(e.target.value)}
-              placeholder="URL de foto / avatar (opcional)"
+              placeholder={t.coachAvatarPlaceholder}
               className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
             />
 
@@ -1823,7 +1832,7 @@ export default function MyStudioPortalPage() {
               type="url"
               value={newCoachPlaylist}
               onChange={(e) => setNewCoachPlaylist(e.target.value)}
-              placeholder="Playlist (URL Spotify / Apple Music, opcional)"
+              placeholder={t.coachPlaylistPlaceholder}
               className="w-full px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
             />
 
@@ -1833,16 +1842,14 @@ export default function MyStudioPortalPage() {
               className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-navy text-cream text-xs font-semibold hover:opacity-95 transition disabled:opacity-50"
             >
               <Plus className="w-3.5 h-3.5" />
-              {savingCoach ? 'Guardando...' : 'Agregar coach al estudio'}
+              {savingCoach ? t.saving : t.addCoachBtn}
             </button>
           </form>
 
           <section className="space-y-2.5">
             {coaches.length === 0 ? (
               <div className="bg-white rounded-2xl p-6 text-center border border-navy/5">
-                <p className="text-xs text-navy/60">
-                  Aún no has registrado coaches. Agrégalos para que los miembros puedan calificarlos en sus reseñas.
-                </p>
+                <p className="text-xs text-navy/60">{t.emptyCoaches}</p>
               </div>
             ) : (
               coaches.map((coach) => {
@@ -1871,12 +1878,12 @@ export default function MyStudioPortalPage() {
                                 : 'bg-navy/10 text-navy/60'
                             }`}
                           >
-                            {coach.is_active ? 'Activo' : 'Pausado'}
+                            {coach.is_active ? t.statusActive : t.statusPaused}
                           </span>
                         </div>
                         <div className="flex items-center flex-wrap gap-2 mt-0.5">
                           <p className="text-[11px] text-navy/55">
-                            {ig ? `@${ig}` : 'Sin Instagram'}
+                            {ig ? `@${ig}` : t.noInstagram}
                             {coach.avg_rating && Number(coach.avg_rating) > 0
                               ? ` · ★ ${Number(coach.avg_rating).toFixed(1)}`
                               : ''}
@@ -1888,7 +1895,8 @@ export default function MyStudioPortalPage() {
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 text-[10px] font-semibold text-coral hover:underline"
                             >
-                              <Music className="w-3 h-3 shrink-0" /> Playlist
+                              <Music className="w-3 h-3 shrink-0" />{' '}
+                              {t.playlistLabel}
                               <ExternalLink className="w-2.5 h-2.5 shrink-0" />
                             </a>
                           )}
@@ -1900,7 +1908,11 @@ export default function MyStudioPortalPage() {
                           type="button"
                           onClick={() => handleToggleCoachActive(coach)}
                           className="p-1.5 rounded-lg bg-cream text-navy/70 hover:text-navy transition"
-                          title={coach.is_active ? 'Pausar coach' : 'Activar coach'}
+                          title={
+                            coach.is_active
+                              ? t.pauseCoachTitle
+                              : t.activateCoachTitle
+                          }
                         >
                           {coach.is_active ? (
                             <PauseCircle className="w-4 h-4" />
@@ -1912,7 +1924,7 @@ export default function MyStudioPortalPage() {
                           type="button"
                           onClick={() => handleDeleteCoach(coach)}
                           className="p-1.5 rounded-lg bg-coral/10 text-coral hover:bg-coral hover:text-white transition"
-                          title="Eliminar coach"
+                          title={t.deleteCoachTitle}
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -1975,7 +1987,7 @@ export default function MyStudioPortalPage() {
                       className="text-xl font-semibold leading-tight mt-0.5"
                       style={{ fontFamily: 'var(--font-serif), serif' }}
                     >
-                      Cupo semanal y expiración 4 h
+                      {t.lmTitle}
                     </h2>
                   </div>
                   <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold">
@@ -1985,7 +1997,7 @@ export default function MyStudioPortalPage() {
                       onChange={(e) => setLmActiveDraft(e.target.checked)}
                       className="w-4 h-4 accent-coral"
                     />
-                    Activa
+                    {t.activeLabel}
                   </label>
                 </div>
 
@@ -1999,7 +2011,7 @@ export default function MyStudioPortalPage() {
                 >
                   <div>
                     <p className="text-[10px] uppercase tracking-wider text-cream/65">
-                      Reclamados esta semana
+                      {t.lmClaimedWeek}
                     </p>
                     <p className="text-lg font-bold leading-tight mt-0.5">
                       {lmStats.claimedCount}{' '}
@@ -2010,11 +2022,11 @@ export default function MyStudioPortalPage() {
                   </div>
                   <div className="text-right">
                     <p className="text-[10px] uppercase tracking-wider text-cream/65">
-                      Spots disponibles
+                      {t.lmSpotsAvailable}
                     </p>
                     {lmStats.isSoldOut ? (
                       <p className="text-xs font-bold text-coral leading-snug mt-1">
-                        Sin espacio en la semana
+                        {t.lmSoldOut}
                       </p>
                     ) : (
                       <p className="text-lg font-bold text-coral leading-tight mt-0.5">
@@ -2027,7 +2039,10 @@ export default function MyStudioPortalPage() {
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label className="block text-[9px] uppercase font-bold text-cream/65 mb-1">
-                      Cupo (máx. {LAST_MINUTE_MAX_WEEKLY_CAP})
+                      {t.lmCapLabel.replace(
+                        '{max}',
+                        String(LAST_MINUTE_MAX_WEEKLY_CAP)
+                      )}
                     </label>
                     <input
                       type="number"
@@ -2040,7 +2055,7 @@ export default function MyStudioPortalPage() {
                   </div>
                   <div>
                     <label className="block text-[9px] uppercase font-bold text-cream/65 mb-1">
-                      Descuento
+                      {t.lmDiscountLabel}
                     </label>
                     <input
                       type="text"
@@ -2052,7 +2067,7 @@ export default function MyStudioPortalPage() {
                   </div>
                   <div>
                     <label className="block text-[9px] uppercase font-bold text-cream/65 mb-1">
-                      Código
+                      {t.lmCodeLabel}
                     </label>
                     <input
                       type="text"
@@ -2068,7 +2083,7 @@ export default function MyStudioPortalPage() {
 
                 <div>
                   <label className="block text-[9px] uppercase font-bold text-cream/65 mb-1">
-                    Regla visible (ventana 4 h)
+                    {t.lmRuleLabel}
                   </label>
                   <input
                     type="text"
@@ -2085,14 +2100,12 @@ export default function MyStudioPortalPage() {
                 >
                   {savedLastMinute ? (
                     <>
-                      <Check className="w-3.5 h-3.5" /> Last Minute guardado
+                      <Check className="w-3.5 h-3.5" /> {t.lmSavedBtn}
                     </>
                   ) : (
                     <>
                       <Save className="w-3.5 h-3.5" />{' '}
-                      {savingLastMinute
-                        ? 'Guardando...'
-                        : 'Guardar configuración Last Minute'}
+                      {savingLastMinute ? t.saving : t.lmSaveBtn}
                     </>
                   )}
                 </button>
@@ -2103,7 +2116,7 @@ export default function MyStudioPortalPage() {
                     onClick={() => handleTogglePromotionActive(lmPromo)}
                     className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-white/10 border border-cream/20 text-cream/90 text-[11px] font-semibold hover:bg-coral/20 hover:border-coral/40 transition"
                   >
-                    <Ban className="w-3.5 h-3.5 text-coral" /> Dar de baja / Cancelar Last Minute
+                    <Ban className="w-3.5 h-3.5 text-coral" /> {t.lmCancelBtn}
                   </button>
                 )}
               </form>
@@ -2122,54 +2135,53 @@ export default function MyStudioPortalPage() {
                   className="text-xl font-semibold leading-none"
                   style={{ fontFamily: 'var(--font-serif), serif' }}
                 >
-                  Nueva promoción o cupón
+                  {t.newPromoTitle}
                 </h2>
               </div>
               {!isPaidPlan && (
                 <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                  <Lock className="w-3 h-3" /> Plan Free (máx. 1)
+                  <Lock className="w-3 h-3" /> {t.freePlanBadge}
                 </span>
               )}
             </div>
 
             {!isPaidPlan && (
               <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-relaxed">
-                En plan <strong>Free</strong> puedes mantener 1 promoción básica activa. Los planes{' '}
-                <strong>Partner</strong> y <strong>Featured</strong> desbloquean cupones con código, ofertas de Primera Clase, límites de canje y promociones ilimitadas.
+                {t.freePlanNote}
               </div>
             )}
 
             <div className="grid grid-cols-2 gap-2.5 items-end">
               <div className="min-w-0">
                 <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
-                  Tipo
+                  {t.promoTypeLabel}
                 </label>
                 <select
                   value={promoType}
                   onChange={(e) => setPromoType(e.target.value)}
                   className="w-full min-w-0 h-11 px-3 rounded-xl bg-cream/60 border border-navy/10 text-xs font-semibold text-navy outline-none box-border"
                 >
-                  <option value="promo">Promoción general</option>
+                  <option value="promo">{t.promoTypeGeneral}</option>
                   <option value="coupon" disabled={!isPaidPlan}>
-                    Cupón con código {!isPaidPlan ? '(Partner)' : ''}
+                    {t.promoTypeCoupon} {!isPaidPlan ? '(Partner)' : ''}
                   </option>
                   <option value="first_class" disabled={!isPaidPlan}>
-                    Primera clase {!isPaidPlan ? '(Partner)' : ''}
+                    {t.promoTypeFirstClass} {!isPaidPlan ? '(Partner)' : ''}
                   </option>
                   {allowDemoStudios && isOrzaDemoStudio(activeStudio) && (
-                    <option value="last_minute">Last Minute (4 h)</option>
+                    <option value="last_minute">{t.promoTypeLastMinute}</option>
                   )}
                 </select>
               </div>
               <div className="min-w-0">
                 <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
-                  Etiqueta descuento
+                  {t.discountTagLabel}
                 </label>
                 <input
                   type="text"
                   value={promoDiscountLabel}
                   onChange={(e) => setPromoDiscountLabel(e.target.value)}
-                  placeholder="Ej. 20% OFF / 2x1"
+                  placeholder={t.discountTagPlaceholder}
                   className="w-full min-w-0 h-11 px-3 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none box-border"
                 />
               </div>
@@ -2180,7 +2192,7 @@ export default function MyStudioPortalPage() {
               required
               value={promoTitle}
               onChange={(e) => setPromoTitle(e.target.value)}
-              placeholder="Título de la promoción *"
+              placeholder={t.promoTitlePlaceholder}
               className="w-full h-11 px-3 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none box-border"
             />
 
@@ -2190,7 +2202,7 @@ export default function MyStudioPortalPage() {
                   type="text"
                   value={promoCode}
                   onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
-                  placeholder="Código (ej. ORZA20)"
+                  placeholder={t.promoCodePlaceholder}
                   className="w-full min-w-0 h-11 px-3 rounded-xl bg-cream/60 border border-navy/10 text-xs font-mono uppercase text-navy outline-none box-border"
                 />
                 <input
@@ -2205,8 +2217,11 @@ export default function MyStudioPortalPage() {
                   onChange={(e) => setPromoMaxRedemptions(e.target.value)}
                   placeholder={
                     promoType === 'last_minute'
-                      ? `Cupo semanal (máx. ${LAST_MINUTE_MAX_WEEKLY_CAP})`
-                      : 'Límite canjes (opcional)'
+                      ? t.promoMaxLmPlaceholder.replace(
+                          '{max}',
+                          String(LAST_MINUTE_MAX_WEEKLY_CAP)
+                        )
+                      : t.promoMaxPlaceholder
                   }
                   className="w-full min-w-0 h-11 px-3 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none box-border"
                 />
@@ -2217,14 +2232,14 @@ export default function MyStudioPortalPage() {
               rows={2}
               value={promoDescription}
               onChange={(e) => setPromoDescription(e.target.value)}
-              placeholder="Descripción breve del beneficio..."
+              placeholder={t.promoDescPlaceholder}
               className="w-full px-3 py-2.5 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none resize-none box-border"
             />
 
             <div className="grid grid-cols-2 gap-2.5 items-end">
               <div className="min-w-0 overflow-hidden">
                 <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
-                  Válido hasta
+                  {t.validUntilLabel}
                 </label>
                 <input
                   type="date"
@@ -2235,13 +2250,13 @@ export default function MyStudioPortalPage() {
               </div>
               <div className="min-w-0">
                 <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
-                  Términos
+                  {t.termsLabel}
                 </label>
                 <input
                   type="text"
                   value={promoTerms}
                   onChange={(e) => setPromoTerms(e.target.value)}
-                  placeholder="Ej. Solo nuevos alumnos"
+                  placeholder={t.termsPlaceholder}
                   className="w-full min-w-0 h-11 px-3 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none box-border"
                 />
               </div>
@@ -2253,7 +2268,7 @@ export default function MyStudioPortalPage() {
               className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-navy text-cream text-xs font-semibold hover:opacity-95 transition disabled:opacity-50"
             >
               <Plus className="w-3.5 h-3.5" />
-              {savingPromo ? 'Publicando...' : 'Publicar promoción'}
+              {savingPromo ? t.publishingPromo : t.publishPromoBtn}
             </button>
           </form>
 
@@ -2261,9 +2276,7 @@ export default function MyStudioPortalPage() {
           <section className="space-y-2.5">
             {promotions.length === 0 ? (
               <div className="bg-white rounded-2xl p-5 text-center border border-navy/5">
-                <p className="text-xs text-navy/60">
-                  Aún no tienes promociones ni cupones creados.
-                </p>
+                <p className="text-xs text-navy/60">{t.emptyPromos}</p>
               </div>
             ) : (
               promotions.map((promo) => (
@@ -2285,7 +2298,9 @@ export default function MyStudioPortalPage() {
                               : 'bg-navy/10 text-navy/60'
                           }`}
                         >
-                          {promo.is_active ? 'Activa' : 'Dada de baja'}
+                          {promo.is_active
+                            ? t.promoActiveBadge
+                            : t.promoInactiveBadge}
                         </span>
                         {promo.discount_label && (
                           <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-coral text-white">
@@ -2303,12 +2318,15 @@ export default function MyStudioPortalPage() {
                       </p>
                       {promo.valid_until && (
                         <p className="text-[10px] text-navy/55 mt-0.5">
-                          Vence:{' '}
-                          {new Date(promo.valid_until).toLocaleDateString('es-MX', {
-                            day: 'numeric',
-                            month: 'short',
-                            year: 'numeric',
-                          })}
+                          {t.expiresLabel}{' '}
+                          {new Date(promo.valid_until).toLocaleDateString(
+                            dateLocale,
+                            {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric',
+                            }
+                          )}
                         </p>
                       )}
                     </div>
@@ -2326,11 +2344,12 @@ export default function MyStudioPortalPage() {
                     >
                       {promo.is_active ? (
                         <>
-                          <Ban className="w-3.5 h-3.5" /> Dar de baja / Cancelar
+                          <Ban className="w-3.5 h-3.5" /> {t.deactivatePromoBtn}
                         </>
                       ) : (
                         <>
-                          <PlayCircle className="w-3.5 h-3.5" /> Reactivar
+                          <PlayCircle className="w-3.5 h-3.5" />{' '}
+                          {t.reactivatePromoBtn}
                         </>
                       )}
                     </button>
@@ -2338,9 +2357,9 @@ export default function MyStudioPortalPage() {
                       type="button"
                       onClick={() => handleDeletePromotion(promo)}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-coral/10 text-coral text-[11px] font-semibold hover:bg-coral hover:text-white transition"
-                      title="Eliminar promoción"
+                      title={t.deletePromoBtn}
                     >
-                      <Trash2 className="w-3.5 h-3.5" /> Eliminar
+                      <Trash2 className="w-3.5 h-3.5" /> {t.deletePromoBtn}
                     </button>
                   </div>
                 </div>
@@ -2354,7 +2373,7 @@ export default function MyStudioPortalPage() {
               <div className="flex items-center gap-1.5 text-navy">
                 <CheckCircle2 className="w-4 h-4 text-coral shrink-0" />
                 <h3 className="text-xs font-bold uppercase tracking-wider">
-                  Cupones reclamados recientes (validación)
+                  {t.recentClaimsTitle}
                 </h3>
               </div>
               <div className="space-y-1.5 max-h-48 overflow-y-auto">
@@ -2367,15 +2386,18 @@ export default function MyStudioPortalPage() {
                     >
                       <div className="min-w-0">
                         <p className="font-semibold text-navy truncate">
-                          {promo?.title || 'Promoción'}
+                          {promo?.title || t.promoFallbackTitle}
                           {promo?.coupon_code ? ` (${promo.coupon_code})` : ''}
                         </p>
                         <p className="text-[10px] text-navy/55">
-                          ID miembro: {claim.user_id?.slice(0, 8)} ·{' '}
-                          {new Date(claim.claimed_at).toLocaleDateString('es-MX', {
-                            day: 'numeric',
-                            month: 'short',
-                          })}
+                          ID: {claim.user_id?.slice(0, 8)} ·{' '}
+                          {new Date(claim.claimed_at).toLocaleDateString(
+                            dateLocale,
+                            {
+                              day: 'numeric',
+                              month: 'short',
+                            }
+                          )}
                         </p>
                       </div>
                       <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-navy/10 text-navy shrink-0">
@@ -2397,17 +2419,17 @@ export default function MyStudioPortalPage() {
                   className="text-xl font-semibold leading-none"
                   style={{ fontFamily: 'var(--font-serif), serif' }}
                 >
-                  Recompensas por check-in
+                  {t.monthlyRewardsTitle}
                 </h2>
               </div>
               <p className="text-xs text-navy/60 mt-1.5 leading-relaxed">
-                Define cuántas visitas mensuales en tu estudio desbloquean cada beneficio para los miembros de Orza.
+                {t.monthlyRewardsDesc}
               </p>
             </div>
 
             {rewardDrafts.length === 0 ? (
               <div className="p-4 rounded-xl bg-cream/60 text-center text-xs text-navy/60">
-                Aún no tienes recompensas mensuales activas. Agrega tu primera meta abajo.
+                {t.emptyRewards}
               </div>
             ) : (
               <div className="space-y-2.5">
@@ -2433,7 +2455,7 @@ export default function MyStudioPortalPage() {
 
                     <div className="flex-1 min-w-0">
                       <label className="block text-[9px] uppercase font-bold text-navy/45 mb-0.5">
-                        Recompensa
+                        {t.monthlyRewardsTitle}
                       </label>
                       <input
                         type="text"
@@ -2441,7 +2463,7 @@ export default function MyStudioPortalPage() {
                         onChange={(e) =>
                           handleUpdateTierField(idx, 'reward', e.target.value)
                         }
-                        placeholder="Ej. 1 bebida o cortesía"
+                        placeholder={t.rewardTitlePlaceholder}
                         className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-navy/10 text-xs font-medium text-navy outline-none"
                       />
                     </div>
@@ -2450,7 +2472,7 @@ export default function MyStudioPortalPage() {
                       type="button"
                       onClick={() => handleRemoveTier(idx)}
                       className="p-2 rounded-lg text-navy/40 hover:text-coral hover:bg-coral/10 transition mt-3.5 shrink-0"
-                      title="Eliminar meta"
+                      title={t.deletePromoBtn}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -2463,30 +2485,27 @@ export default function MyStudioPortalPage() {
               onSubmit={handleAddRewardTier}
               className="pt-3 border-t border-navy/10 space-y-2.5"
             >
-              <p className="text-[11px] font-semibold text-navy/75">
-                Agregar nueva meta mensual
-              </p>
               <div className="flex gap-2">
                 <input
                   type="number"
                   min={1}
                   value={newCheckins}
                   onChange={(e) => setNewCheckins(e.target.value)}
-                  placeholder="Visitas"
+                  placeholder={t.visitsPlaceholder}
                   className="w-20 px-2.5 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs font-semibold text-navy outline-none"
                 />
                 <input
                   type="text"
                   value={newRewardTitle}
                   onChange={(e) => setNewRewardTitle(e.target.value)}
-                  placeholder="Ej. 1 batido, café o acceso especial"
+                  placeholder={t.rewardTitlePlaceholder}
                   className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none"
                 />
                 <button
                   type="submit"
                   className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-navy text-cream text-xs font-semibold shrink-0 hover:opacity-95 transition"
                 >
-                  <Plus className="w-3.5 h-3.5" /> Agregar
+                  <Plus className="w-3.5 h-3.5" /> {t.addRewardBtn}
                 </button>
               </div>
             </form>
@@ -2499,12 +2518,12 @@ export default function MyStudioPortalPage() {
             >
               {savedNotice ? (
                 <>
-                  <Check className="w-4 h-4" /> Recompensas guardadas
+                  <Check className="w-4 h-4" /> {t.rewardsSavedBtn}
                 </>
               ) : (
                 <>
                   <Save className="w-4 h-4" />{' '}
-                  {saving ? 'Guardando...' : 'Guardar metas de check-in'}
+                  {saving ? t.saving : t.saveRewardsBtn}
                 </>
               )}
             </button>
@@ -2519,20 +2538,20 @@ export default function MyStudioPortalPage() {
                   className="text-xl font-semibold leading-tight"
                   style={{ fontFamily: 'var(--font-serif), serif' }}
                 >
-                  Apariciones en Spot News (Promos &amp; Recovery)
+                  {t.spotNewsTitle}
                 </h2>
               </div>
               <Link
                 href="/spot-news"
                 className="text-[11px] font-semibold text-coral underline shrink-0 mt-0.5"
               >
-                Abrir feed →
+                {t.openFeedLink}
               </Link>
             </div>
 
             {studioSpotNews.length === 0 ? (
               <div className="p-3.5 rounded-xl bg-cream/60 text-xs text-navy/65 leading-relaxed">
-                Tu estudio aún no tiene publicaciones vinculadas en Spot News.
+                {t.emptySpotNews}
               </div>
             ) : (
               <div className="space-y-2.5">
@@ -2566,7 +2585,9 @@ export default function MyStudioPortalPage() {
                           ) : (
                             <Sparkles className="w-3 h-3" />
                           )}
-                          {isRecovery ? 'Recovery & Salud' : 'Promos & Drops'}
+                          {isRecovery
+                            ? t.spotNewsCatRecovery
+                            : t.spotNewsCatPromos}
                         </span>
                         <span
                           className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded-full ${
@@ -2575,7 +2596,7 @@ export default function MyStudioPortalPage() {
                               : 'bg-navy/10 text-navy/60'
                           }`}
                         >
-                          {isPublished ? 'Publicada' : 'Borrador'}
+                          {isPublished ? t.statusPublished : t.statusDraft}
                         </span>
                       </div>
 
@@ -2594,7 +2615,7 @@ export default function MyStudioPortalPage() {
                           {item.published_at || item.created_at
                             ? new Date(
                                 item.published_at || item.created_at
-                              ).toLocaleDateString('es-MX', {
+                              ).toLocaleDateString(dateLocale, {
                                 day: 'numeric',
                                 month: 'short',
                                 year: 'numeric',
@@ -2610,13 +2631,15 @@ export default function MyStudioPortalPage() {
                             )}`}
                             className="inline-flex items-center gap-1 text-[11px] font-semibold text-coral hover:underline"
                           >
-                            <Mail className="w-3 h-3 shrink-0" /> Solicitar baja
+                            <Mail className="w-3 h-3 shrink-0" />{' '}
+                            {t.requestTakedown}
                           </a>
                           <Link
                             href="/spot-news"
                             className="inline-flex items-center gap-1 text-[11px] font-semibold text-navy hover:text-coral transition"
                           >
-                            Ver en Spot News <ExternalLink className="w-3 h-3" />
+                            {t.viewInSpotNews}{' '}
+                            <ExternalLink className="w-3 h-3" />
                           </Link>
                         </div>
                       </div>
@@ -2627,14 +2650,14 @@ export default function MyStudioPortalPage() {
             )}
 
             <p className="text-[11px] text-navy/60 leading-relaxed bg-cream/55 p-3 rounded-xl border border-navy/5">
-              Las menciones editoriales en <strong>Spot News</strong> (drops exclusivos y artículos de especialistas en recovery/salud) son curadas directamente por el equipo de Orza para mantener la calidad de la guía.
+              {t.spotNewsCuratorialNote}
             </p>
 
             <a
               href={spotNewsFeatureMailto}
               className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-navy text-cream text-xs font-semibold hover:opacity-95 transition"
             >
-              <Mail className="w-3.5 h-3.5 text-coral" /> Solicitar un nuevo feature
+              <Mail className="w-3.5 h-3.5 text-coral" /> {t.requestFeatureBtn}
             </a>
           </section>
         </div>

@@ -19,6 +19,7 @@ import {
 import { useOrzaLang, UI_COPY } from '../lib/i18n';
 import StudioLogo from '../components/StudioLogo';
 import OrzaBrandLink from '../components/OrzaBrandLink';
+import LangToggle from '../components/LangToggle';
 import BottomNav from '../components/BottomNav';
 import {
   Search,
@@ -38,23 +39,23 @@ import {
 } from 'lucide-react';
 
 const QUICK_DISCIPLINES = [
-  'Pilates',
-  'HIIT',
-  'Barre',
-  'Cycling',
-  'Fuerza',
-  'Box',
-  'Yoga',
-  'Hyrox',
+  { value: 'Pilates', labelEs: 'Pilates', labelEn: 'Pilates' },
+  { value: 'HIIT', labelEs: 'HIIT', labelEn: 'HIIT' },
+  { value: 'Barre', labelEs: 'Barre', labelEn: 'Barre' },
+  { value: 'Cycling', labelEs: 'Cycling', labelEn: 'Cycling' },
+  { value: 'Fuerza', labelEs: 'Fuerza', labelEn: 'Strength' },
+  { value: 'Box', labelEs: 'Box', labelEn: 'Boxing' },
+  { value: 'Yoga', labelEs: 'Yoga', labelEn: 'Yoga' },
+  { value: 'Hyrox', labelEs: 'Hyrox', labelEn: 'Hyrox' },
 ];
 
 const QUICK_AMENITIES = [
-  'Regaderas',
-  'Estacionamiento',
-  'Valet Parking',
-  'Toallas',
-  'Lockers',
-  'Sala Infrarroja',
+  { value: 'Regaderas', labelEs: 'Regaderas', labelEn: 'Showers' },
+  { value: 'Estacionamiento', labelEs: 'Estacionamiento', labelEn: 'Parking' },
+  { value: 'Valet Parking', labelEs: 'Valet Parking', labelEn: 'Valet Parking' },
+  { value: 'Toallas', labelEs: 'Toallas', labelEn: 'Towels' },
+  { value: 'Lockers', labelEs: 'Lockers', labelEn: 'Lockers' },
+  { value: 'Sala Infrarroja', labelEs: 'Sala Infrarroja', labelEn: 'Infrared Room' },
 ];
 
 function getDistanceKm(lat1, lon1, lat2, lon2) {
@@ -102,7 +103,7 @@ function getFallbackImage(name = '', disciplines = [], classes = []) {
 }
 
 export default function Home() {
-  const { lang, setLang } = useOrzaLang();
+  const { lang } = useOrzaLang();
   const t = UI_COPY[lang]?.home || UI_COPY.es.home;
 
   const [studios, setStudios] = useState([]);
@@ -250,7 +251,7 @@ export default function Home() {
     }
 
     if (!navigator.geolocation) {
-      setLocationError('Tu navegador no soporta geolocalización.');
+      setLocationError(t.geoUnsupported);
       return;
     }
 
@@ -265,7 +266,7 @@ export default function Home() {
         setLocating(false);
       },
       () => {
-        setLocationError('Activa el permiso de ubicación para ver estudios cercanos.');
+        setLocationError(t.geoDenied);
         setLocating(false);
       },
       { enableHighAccuracy: true, timeout: 10000 }
@@ -413,26 +414,7 @@ export default function Home() {
 
         <div className="flex items-center gap-1.5 shrink-0">
           {/* Selector ligero ES / EN */}
-          <div className="inline-flex rounded-full bg-white border border-navy/15 p-0.5 text-[10px] font-bold">
-            <button
-              type="button"
-              onClick={() => setLang('es')}
-              className={`px-2 py-0.5 rounded-full transition ${
-                lang === 'es' ? 'bg-navy text-cream' : 'text-navy/55'
-              }`}
-            >
-              ES
-            </button>
-            <button
-              type="button"
-              onClick={() => setLang('en')}
-              className={`px-2 py-0.5 rounded-full transition ${
-                lang === 'en' ? 'bg-navy text-cream' : 'text-navy/55'
-              }`}
-            >
-              EN
-            </button>
-          </div>
+          <LangToggle />
 
           <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-navy/5 text-navy whitespace-nowrap">
             {filtered.length} {t.studiosCount}
@@ -899,17 +881,19 @@ export default function Home() {
               <div className="flex flex-wrap gap-2">
                 {QUICK_DISCIPLINES.map((d) => (
                   <button
-                    key={d}
+                    key={d.value}
                     onClick={() =>
-                      setSelectedDiscipline(selectedDiscipline === d ? '' : d)
+                      setSelectedDiscipline(
+                        selectedDiscipline === d.value ? '' : d.value
+                      )
                     }
                     className={`px-3 py-1.5 rounded-full text-xs font-medium transition ${
-                      selectedDiscipline === d
+                      selectedDiscipline === d.value
                         ? 'bg-coral text-white'
                         : 'bg-white text-navy border border-navy/10'
                     }`}
                   >
-                    {d}
+                    {lang === 'en' ? d.labelEn : d.labelEs}
                   </button>
                 ))}
               </div>
@@ -923,15 +907,15 @@ export default function Home() {
               <div className="flex flex-wrap gap-2">
                 {QUICK_AMENITIES.map((a) => (
                   <button
-                    key={a}
-                    onClick={() => toggleAmenity(a)}
+                    key={a.value}
+                    onClick={() => toggleAmenity(a.value)}
                     className={`px-3 py-1.5 rounded-full text-xs font-medium transition ${
-                      selectedAmenities.includes(a)
+                      selectedAmenities.includes(a.value)
                         ? 'bg-navy text-cream'
                         : 'bg-white text-navy border border-navy/10'
                     }`}
                   >
-                    {a}
+                    {lang === 'en' ? a.labelEn : a.labelEs}
                   </button>
                 ))}
               </div>

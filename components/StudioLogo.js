@@ -68,7 +68,7 @@ export default function StudioLogo({ studio, size = 'sm' }) {
     >
       <img
         src={logoSrc}
-        alt={`Logo ${studio?.name || 'Estudio'}`}
+        alt={`Logo ${studio?.name || 'Orza'}`}
         onError={() => setImgError(true)}
         onLoad={(e) => {
           if (e.currentTarget.naturalWidth === 0) {

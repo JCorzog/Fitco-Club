@@ -7,6 +7,7 @@ import { supabase } from '../../../lib/supabase';
 import { useOrzaLang, UI_COPY } from '../../../lib/i18n';
 import { SITE_EMAILS } from '../../../lib/constants';
 import StudioLogo from '../../../components/StudioLogo';
+import LangToggle from '../../../components/LangToggle';
 import BottomNav from '../../../components/BottomNav';
 import {
   PLAN_TIERS,
@@ -63,20 +64,19 @@ import {
 } from 'lucide-react';
 
 const REVIEW_VIBE_TAGS = [
-  'Buena música',
-  'Alta exigencia',
-  'Técnica top',
-  'Buen ambiente',
-  'Retador',
-  'Ideal principiantes',
+  { value: 'Buena música', labelEs: 'Buena música', labelEn: 'Great music' },
+  { value: 'Alta exigencia', labelEs: 'Alta exigencia', labelEn: 'High intensity' },
+  { value: 'Técnica top', labelEs: 'Técnica top', labelEn: 'Top technique' },
+  { value: 'Buen ambiente', labelEs: 'Buen ambiente', labelEn: 'Great vibe' },
+  { value: 'Retador', labelEs: 'Retador', labelEn: 'Challenging' },
+  { value: 'Ideal principiantes', labelEs: 'Ideal principiantes', labelEn: 'Beginner friendly' },
 ];
 
-const PROMO_TYPE_LABELS = {
-  coupon: 'Cupón',
-  first_class: 'Primera clase',
-  promo: 'Promoción',
-  last_minute: 'Last Minute',
-};
+function getVibeTagLabel(tag, lang) {
+  const found = REVIEW_VIBE_TAGS.find((t) => t.value === tag);
+  if (!found) return tag;
+  return lang === 'en' ? found.labelEn : found.labelEs;
+}
 
 function getDistanceInMeters(lat1, lon1, lat2, lon2) {
   const R = 6371e3;
@@ -95,11 +95,14 @@ function getDistanceInMeters(lat1, lon1, lat2, lon2) {
   return R * c;
 }
 
-function formatDistanceLabel(distanceMeters) {
+function formatDistanceLabel(distanceMeters, studioCopy) {
   if (distanceMeters >= 1000) {
-    return `estás a ${(distanceMeters / 1000).toFixed(1)} km`;
+    return studioCopy.distanceKm.replace(
+      '{km}',
+      (distanceMeters / 1000).toFixed(1)
+    );
   }
-  return `estás a ${Math.round(distanceMeters)} m`;
+  return studioCopy.distanceM.replace('{m}', String(Math.round(distanceMeters)));
 }
 
 function getCdmxTodayString() {
@@ -481,15 +484,15 @@ export default function StudioDetail() {
     if (error) {
       if (error.code === '23505') {
         setVisitedToday(true);
-        alert('No se puede hacer check in más que 1 vez al día');
+        alert(studioCopy.alertCheckinDailyLimit);
       } else {
-        alert('No se pudo registrar el check-in: ' + error.message);
+        alert(studioCopy.alertClaimError + error.message);
       }
       return;
     }
 
     await refreshUserStudioState(userId, studio.id);
-    alert('Check in Realizado con Éxito');
+    alert(studioCopy.alertCheckinSuccess);
   }
 
   async function handlePassportCheckIn() {
@@ -501,7 +504,7 @@ export default function StudioDetail() {
     }
 
     if (visitedToday) {
-      alert('No se puede hacer check in más que 1 vez al día');
+      alert(studioCopy.alertCheckinDailyLimit);
       return;
     }
 
@@ -513,7 +516,7 @@ export default function StudioDetail() {
     }
 
     if (!navigator.geolocation) {
-      alert('Tu navegador no soporta geolocalización para validar el check-in.');
+      alert(studioCopy.alertCheckinGeoUnsupported);
       return;
     }
 
@@ -531,9 +534,10 @@ export default function StudioDetail() {
         if (distance > 200) {
           setCheckingIn(false);
           alert(
-            `Debes estar cerca de ${studio.name} para hacer check-in (${formatDistanceLabel(
-              distance
-            )}).`
+            studioCopy.alertCheckinTooFar.replace(
+              '{distance}',
+              formatDistanceLabel(distance, studioCopy)
+            )
           );
           return;
         }
@@ -542,9 +546,7 @@ export default function StudioDetail() {
       },
       () => {
         setCheckingIn(false);
-        alert(
-          'Activa el permiso de ubicación en tu navegador para verificar que estás en el estudio.'
-        );
+        alert(studioCopy.alertCheckinGeoDenied);
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
@@ -576,13 +578,13 @@ export default function StudioDetail() {
       if (error.code === '23505') {
         setRedeemedThresholds((prev) => [...prev, threshold]);
       } else {
-        alert('No se pudo registrar el canje: ' + error.message);
+        alert(studioCopy.alertRewardError + error.message);
       }
       return;
     }
 
     setRedeemedThresholds((prev) => [...prev, threshold]);
-    alert(`¡Recompensa canjeada: ${tier.reward}! Muéstrala en recepción o barra.`);
+    alert(studioCopy.alertRewardRedeemed.replace('{reward}', tier.reward));
   }
 
   async function handleClaimPromotion(promo) {
@@ -681,7 +683,7 @@ export default function StudioDetail() {
           await refreshLastMinuteWeeklyClaims(promo.id);
         }
       } else {
-        alert('No se pudo reclamar la promoción: ' + error.message);
+        alert(studioCopy.alertClaimError + error.message);
       }
       return;
     }
@@ -731,9 +733,7 @@ export default function StudioDetail() {
       setInTop4(false);
     } else {
       if (saved.length >= 4) {
-        alert(
-          'Tu Top 4 ya está lleno. Quita un estudio en la pestaña Top 4 para agregar este.'
-        );
+        alert(studioCopy.alertTop4Full);
         return;
       }
       updated = [...saved, studio.id];
@@ -797,7 +797,7 @@ export default function StudioDetail() {
       new RegExp(`\\b${word}\\b`, 'i').test(fullText)
     );
     if (hasBadWord) {
-      alert('Por favor evita usar lenguaje ofensivo en tu reseña.');
+      alert(studioCopy.alertBadWords);
       return;
     }
 
@@ -811,7 +811,7 @@ export default function StudioDetail() {
       coach_name: resolvedCoachName || null,
       coach_rating: hasCoach ? coachRating : null,
       vibe_tags: selectedVibeTags.length > 0 ? selectedVibeTags : null,
-      author_name: authorName.trim() || 'Miembro Orza',
+      author_name: authorName.trim() || studioCopy.memberFallback,
       comment: comment.trim(),
     });
 
@@ -827,14 +827,14 @@ export default function StudioDetail() {
       setShowForm(false);
       loadData();
     } else {
-      alert('No se pudo guardar la reseña: ' + error.message);
+      alert(studioCopy.alertReviewError + error.message);
     }
   }
 
   if (loading) {
     return (
       <main className="max-w-md mx-auto min-h-screen px-4 py-16 text-center text-sm text-navy/50">
-        Cargando ficha del estudio...
+        {studioCopy.loadingStudio}
       </main>
     );
   }
@@ -842,12 +842,12 @@ export default function StudioDetail() {
   if (!studio) {
     return (
       <main className="max-w-md mx-auto min-h-screen px-4 py-16 text-center">
-        <p className="text-sm text-navy/60 mb-4">No encontramos este estudio.</p>
+        <p className="text-sm text-navy/60 mb-4">{studioCopy.notFoundStudio}</p>
         <Link
           href="/"
           className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-navy text-cream text-xs font-medium"
         >
-          <ArrowLeft className="w-3.5 h-3.5" /> Volver a Explorar
+          <ArrowLeft className="w-3.5 h-3.5" /> {studioCopy.backToExplore}
         </Link>
       </main>
     );
@@ -855,6 +855,8 @@ export default function StudioDetail() {
 
   const effectivePlan = getEffectivePlanTier(studio);
   const planMeta = PLAN_TIERS[effectivePlan] || PLAN_TIERS.free;
+  const planBadgeLabel =
+    lang === 'en' ? planMeta.badgeLabelEn || planMeta.badgeLabel : planMeta.badgeLabel;
 
   const dropinPriceLabel = formatDropinPrice(
     studio.dropin_price,
@@ -867,7 +869,8 @@ export default function StudioDetail() {
   const membershipMatch = checkUserMembershipMatch(
     studio,
     userMembership,
-    userMembershipTier
+    userMembershipTier,
+    lang
   );
 
   const hasWellhub = studio.wellhub_tier && studio.wellhub_tier !== 'No';
@@ -1011,12 +1014,20 @@ export default function StudioDetail() {
   const redirectUrl = `/perfil?redirect=${encodeURIComponent(`/studio/${slug}`)}`;
 
   const passportButtonLabel = checkingIn
-    ? 'Validando ubicación...'
+    ? studioCopy.validatingLocation
     : visitedToday
-    ? `Hoy ✓ (${visitCount}×)`
+    ? studioCopy.checkedInToday.replace('{count}', String(visitCount))
     : visitCount > 0
-    ? `Check-in (${visitCount}×)`
-    : 'Check-in Passport';
+    ? studioCopy.checkinCountBtn.replace('{count}', String(visitCount))
+    : studioCopy.checkinPassportBtn;
+
+  const promoTypeLabels = {
+    coupon: studioCopy.promoTypeCoupon,
+    first_class: studioCopy.promoTypeFirstClass,
+    promo: studioCopy.promoTypePromo,
+    last_minute: studioCopy.promoTypeLastMinute,
+  };
+  const dateLocale = lang === 'en' ? 'en-US' : 'es-MX';
 
   const hasSelectedFormCoach =
     Boolean(selectedCoachId && selectedCoachId !== '__other__') ||
@@ -1070,8 +1081,9 @@ export default function StudioDetail() {
           </span>
         </Link>
 
-        {/* Rating y Exigencia */}
-        <div className="absolute top-5 right-4 flex items-center gap-2">
+        {/* Rating, Exigencia y selector de idioma */}
+        <div className="absolute top-5 right-4 flex items-center gap-1.5">
+          <LangToggle />
           {studio.intensity_level && (
             <span className="flex items-center gap-1 bg-navy/80 backdrop-blur text-cream px-2.5 py-1 rounded-full text-xs font-medium">
               <Flame className="w-3.5 h-3.5 text-coral" />
@@ -1102,7 +1114,7 @@ export default function StudioDetail() {
                   ) : (
                     <BadgeCheck className="w-3 h-3 text-coral" />
                   )}
-                  {planMeta.badgeLabel}
+                  {planBadgeLabel}
                 </span>
               </div>
             )}
@@ -1113,11 +1125,11 @@ export default function StudioDetail() {
               </span>
               {dropinPriceLabel ? (
                 <span className="whitespace-nowrap text-cream/90">
-                  · Clase suelta {dropinPriceLabel}
+                  · {studioCopy.dropinHeroLabel} {dropinPriceLabel}
                 </span>
               ) : studio.price_from ? (
                 <span className="whitespace-nowrap text-cream/90">
-                  · Desde ${studio.price_from} MXN
+                  · {studioCopy.fromHeroLabel} ${studio.price_from} MXN
                 </span>
               ) : null}
             </div>
@@ -1160,7 +1172,7 @@ export default function StudioDetail() {
             }`}
           >
             <Trophy className="w-4 h-4" />
-            {inTop4 ? 'En tu Top 4 ★' : 'Agregar a Top 4'}
+            {inTop4 ? studioCopy.inYourTop4 : studioCopy.addToTop4}
           </button>
         </div>
 
@@ -1207,18 +1219,18 @@ export default function StudioDetail() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[10px] uppercase tracking-[0.18em] text-coral font-bold flex items-center gap-1">
-                  <Tag className="w-3 h-3" /> Clase suelta (Drop-in)
+                  <Tag className="w-3 h-3" /> {studioCopy.dropinEyebrow}
                 </p>
                 <h2
                   className="text-xl font-semibold text-navy leading-tight mt-0.5"
                   style={{ fontFamily: 'var(--font-serif), serif' }}
                 >
-                  {dropinPriceLabel ? dropinPriceLabel : 'Reserva directa'}
+                  {dropinPriceLabel ? dropinPriceLabel : studioCopy.directBookingTitle}
                 </h2>
               </div>
               {effectivePlan !== 'free' && (
                 <span className="text-[10px] font-semibold px-2.5 py-1 rounded-full bg-cream text-navy shrink-0">
-                  Directo con estudio
+                  {studioCopy.directWithStudio}
                 </span>
               )}
             </div>
@@ -1236,7 +1248,7 @@ export default function StudioDetail() {
                 rel="noopener noreferrer"
                 className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-coral text-white text-xs font-semibold hover:opacity-95 transition shadow-xs"
               >
-                Reservar clase suelta <ExternalLink className="w-3.5 h-3.5" />
+                {studioCopy.bookDropinCta} <ExternalLink className="w-3.5 h-3.5" />
               </a>
             )}
           </section>
@@ -1434,12 +1446,14 @@ export default function StudioDetail() {
                   className="text-xl font-semibold text-navy leading-none"
                   style={{ fontFamily: 'var(--font-serif), serif' }}
                 >
-                  Promociones y cupones
+                  {studioCopy.promosTitle}
                 </h2>
               </div>
               <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-coral/15 text-coral">
                 {regularPromotions.length}{' '}
-                {regularPromotions.length === 1 ? 'activa' : 'activas'}
+                {regularPromotions.length === 1
+                  ? studioCopy.activeSingular
+                  : studioCopy.activePlural}
               </span>
             </div>
 
@@ -1447,7 +1461,8 @@ export default function StudioDetail() {
               {regularPromotions.map((promo) => {
                 const claim = claimsByPromoId[promo.id] || null;
                 const isClaiming = claimingPromoId === promo.id;
-                const typeLabel = PROMO_TYPE_LABELS[promo.type] || 'Promoción';
+                const typeLabel =
+                  promoTypeLabels[promo.type] || studioCopy.promoTypePromo;
 
                 return (
                   <div
@@ -1482,12 +1497,15 @@ export default function StudioDetail() {
                       <p className="text-[11px] text-navy/55 leading-snug">
                         {promo.valid_until && (
                           <span>
-                            Válido hasta{' '}
-                            {new Date(promo.valid_until).toLocaleDateString('es-MX', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric',
-                            })}
+                            {studioCopy.validUntil}{' '}
+                            {new Date(promo.valid_until).toLocaleDateString(
+                              dateLocale,
+                              {
+                                day: 'numeric',
+                                month: 'short',
+                                year: 'numeric',
+                              }
+                            )}
                           </span>
                         )}
                         {promo.valid_until && promo.terms ? ' · ' : ''}
@@ -1501,16 +1519,19 @@ export default function StudioDetail() {
                           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             {claim.status === 'redeemed'
-                              ? 'Canjeado ✓'
+                              ? studioCopy.statusRedeemed
                               : claim.status === 'expired'
-                              ? 'Expirado'
-                              : 'Cupón reclamado'}
+                              ? studioCopy.statusExpired
+                              : studioCopy.couponClaimed}
                           </span>
                           <span className="text-[10px] text-navy/50">
-                            {new Date(claim.claimed_at).toLocaleDateString('es-MX', {
-                              day: 'numeric',
-                              month: 'short',
-                            })}
+                            {new Date(claim.claimed_at).toLocaleDateString(
+                              dateLocale,
+                              {
+                                day: 'numeric',
+                                month: 'short',
+                              }
+                            )}
                           </span>
                         </div>
 
@@ -1518,7 +1539,7 @@ export default function StudioDetail() {
                           <div className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-xl border border-navy/15">
                             <div>
                               <p className="text-[9px] uppercase tracking-wider text-navy/45 font-bold">
-                                Código de cupón
+                                {studioCopy.couponCodeLabel}
                               </p>
                               <p className="text-xs font-mono font-bold text-navy tracking-wider">
                                 {promo.coupon_code}
@@ -1531,11 +1552,11 @@ export default function StudioDetail() {
                             >
                               {copiedCode === promo.coupon_code ? (
                                 <>
-                                  <Check className="w-3.5 h-3.5" /> Copiado
+                                  <Check className="w-3.5 h-3.5" /> {studioCopy.copied}
                                 </>
                               ) : (
                                 <>
-                                  <Copy className="w-3.5 h-3.5" /> Copiar
+                                  <Copy className="w-3.5 h-3.5" /> {studioCopy.copy}
                                 </>
                               )}
                             </button>
@@ -1551,10 +1572,10 @@ export default function StudioDetail() {
                       >
                         {!userId && <Lock className="w-3.5 h-3.5" />}
                         {isClaiming
-                          ? 'Reclamando...'
+                          ? studioCopy.claiming
                           : promo.coupon_code
-                          ? 'Reclamar y revelar código'
-                          : 'Reclamar promoción'}
+                          ? studioCopy.claimAndReveal
+                          : studioCopy.claimPromo}
                       </button>
                     )}
                   </div>
@@ -1666,7 +1687,7 @@ export default function StudioDetail() {
         {studio.style_vibe && (
           <div className="bg-white rounded-2xl p-4 border border-navy/5 shadow-sm">
             <p className="text-[10px] uppercase tracking-[0.18em] text-navy/45 font-semibold mb-1.5 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-coral" /> El Vibe
+              <Sparkles className="w-3.5 h-3.5 text-coral" /> {studioCopy.vibeEyebrow}
             </p>
             <p className="text-sm text-navy/85 leading-relaxed">
               {studio.style_vibe}
@@ -1680,7 +1701,7 @@ export default function StudioDetail() {
             className="text-xl font-semibold text-navy mb-3"
             style={{ fontFamily: 'var(--font-serif), serif' }}
           >
-            Membresías y reglas
+            {studioCopy.membershipsTitle}
           </h2>
 
           {membershipMatch && (
@@ -1715,7 +1736,7 @@ export default function StudioDetail() {
                     href="/perfil"
                     className="inline-block mt-1 text-[11px] font-semibold underline text-navy"
                   >
-                    Configurar mi nivel en Perfil →
+                    {studioCopy.configureTierProfile}
                   </Link>
                 )}
               </div>
@@ -1733,7 +1754,7 @@ export default function StudioDetail() {
                   </span>
                 ) : (
                   <span className="flex items-center gap-1 text-navy/40">
-                    <XCircle className="w-3 h-3" /> No incluido
+                    <XCircle className="w-3 h-3" /> {studioCopy.notIncluded}
                   </span>
                 )}
               </div>
@@ -1754,7 +1775,7 @@ export default function StudioDetail() {
                   </span>
                 ) : (
                   <span className="flex items-center gap-1 text-navy/40">
-                    <XCircle className="w-3 h-3" /> No incluido
+                    <XCircle className="w-3 h-3" /> {studioCopy.notIncluded}
                   </span>
                 )}
               </div>
@@ -1771,11 +1792,11 @@ export default function StudioDetail() {
                 {hasFitpass ? (
                   <span className="flex items-center gap-1 text-coral font-semibold bg-coral/15 px-2 py-0.5 rounded-full">
                     <CheckCircle2 className="w-3 h-3 text-coral" />{' '}
-                    {studio.fitpass_tier || 'Incluido'}
+                    {studio.fitpass_tier || studioCopy.included}
                   </span>
                 ) : (
                   <span className="flex items-center gap-1 text-navy/40">
-                    <XCircle className="w-3 h-3" /> No incluido
+                    <XCircle className="w-3 h-3" /> {studioCopy.notIncluded}
                   </span>
                 )}
               </div>
@@ -1804,7 +1825,7 @@ export default function StudioDetail() {
               <p className="flex items-start gap-2">
                 <Clock className="w-4 h-4 text-navy/50 shrink-0 mt-0.5" />
                 <span>
-                  <strong className="text-navy">Reserva:</strong>{' '}
+                  <strong className="text-navy">{studioCopy.bookingLabel}</strong>{' '}
                   {studio.booking_window}
                 </span>
               </p>
@@ -1813,7 +1834,9 @@ export default function StudioDetail() {
               <p className="flex items-start gap-2">
                 <CalendarX className="w-4 h-4 text-coral shrink-0 mt-0.5" />
                 <span>
-                  <strong className="text-navy">Cancelación:</strong>{' '}
+                  <strong className="text-navy">
+                    {studioCopy.cancellationLabel}
+                  </strong>{' '}
                   {studio.cancellation_policy}
                 </span>
               </p>
@@ -1827,7 +1850,7 @@ export default function StudioDetail() {
             className="text-xl font-semibold text-navy mb-3"
             style={{ fontFamily: 'var(--font-serif), serif' }}
           >
-            Clases disponibles
+            {studioCopy.classesTitle}
           </h2>
           <div className="flex flex-wrap gap-2">
             {(studio.classes && studio.classes.length > 0
@@ -1850,7 +1873,7 @@ export default function StudioDetail() {
             className="text-xl font-semibold text-navy"
             style={{ fontFamily: 'var(--font-serif), serif' }}
           >
-            Logística y amenities
+            {studioCopy.logisticsTitle}
           </h2>
 
           <div className="flex items-start gap-2.5 text-xs text-navy/80 bg-cream/70 p-3 rounded-xl">
@@ -1858,8 +1881,8 @@ export default function StudioDetail() {
             <div>
               <p className="font-semibold text-navy mb-0.5">
                 {studio.equipment_required
-                  ? 'Requiere equipo especial'
-                  : 'Sin equipo especial'}
+                  ? studioCopy.equipmentRequired
+                  : studioCopy.noEquipmentRequired}
               </p>
               <p className="text-navy/70">{studio.equipment_details}</p>
             </div>
@@ -1890,7 +1913,7 @@ export default function StudioDetail() {
               rel="noopener noreferrer"
               className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-navy text-cream text-xs font-semibold"
             >
-              Visitar sitio oficial <ExternalLink className="w-3.5 h-3.5" />
+              {studioCopy.visitOfficialSite} <ExternalLink className="w-3.5 h-3.5" />
             </a>
           )}
         </section>
@@ -2048,7 +2071,7 @@ export default function StudioDetail() {
                     : 'bg-cream text-navy/70 border border-navy/10'
                 }`}
               >
-                Todas ({reviews.length})
+                {studioCopy.allReviewsPill} ({reviews.length})
               </button>
               {coaches.map((coach) => (
                 <button
@@ -2097,8 +2120,10 @@ export default function StudioDetail() {
               </h2>
               <p className="text-[11px] text-navy/50 mt-1">
                 {filteredReviews.length}{' '}
-                {filteredReviews.length === 1 ? 'reseña' : 'reseñas'}
-                {selectedCoachFilter !== 'all' ? ' filtradas' : ''}
+                {filteredReviews.length === 1
+                  ? studioCopy.reviewSingular
+                  : studioCopy.reviewPlural}
+                {selectedCoachFilter !== 'all' ? studioCopy.filteredSuffix : ''}
               </p>
             </div>
             <button
@@ -2106,7 +2131,7 @@ export default function StudioDetail() {
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-navy text-cream text-xs font-medium shrink-0"
             >
               {!userId && <Lock className="w-3 h-3" />}
-              {showForm ? 'Cancelar' : '+ Escribir reseña'}
+              {showForm ? studioCopy.cancelBtn : studioCopy.writeReviewBtn}
             </button>
           </div>
 
@@ -2138,7 +2163,7 @@ export default function StudioDetail() {
               {/* Calificación del Estudio */}
               <div>
                 <p className="text-[11px] font-semibold text-navy/70 mb-1.5">
-                  Calificación del estudio
+                  {studioCopy.studioRatingLabel}
                 </p>
                 <div className="flex gap-1.5">
                   {[1, 2, 3, 4, 5].map((star) => (
@@ -2164,7 +2189,7 @@ export default function StudioDetail() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
                   type="text"
-                  placeholder="Tu nombre o apodo"
+                  placeholder={studioCopy.authorPlaceholder}
                   value={authorName}
                   onChange={(e) => setAuthorName(e.target.value)}
                   className="px-3 py-2.5 rounded-xl bg-white border border-navy/10 text-xs focus:outline-none focus:border-navy"
@@ -2180,20 +2205,20 @@ export default function StudioDetail() {
                   }}
                   className="px-3 py-2.5 rounded-xl bg-white border border-navy/10 text-xs text-navy focus:outline-none focus:border-navy"
                 >
-                  <option value="">Coach (opcional)</option>
+                  <option value="">{studioCopy.coachOptionalOption}</option>
                   {coaches.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
                     </option>
                   ))}
-                  <option value="__other__">Otro coach...</option>
+                  <option value="__other__">{studioCopy.otherCoachOption}</option>
                 </select>
               </div>
 
               {selectedCoachId === '__other__' && (
                 <input
                   type="text"
-                  placeholder="Escribe el nombre del coach"
+                  placeholder={studioCopy.coachNamePlaceholder}
                   value={coachName}
                   onChange={(e) => setCoachName(e.target.value)}
                   className="w-full px-3 py-2.5 rounded-xl bg-white border border-navy/10 text-xs focus:outline-none focus:border-navy"
@@ -2204,7 +2229,7 @@ export default function StudioDetail() {
               {hasSelectedFormCoach && (
                 <div className="bg-white/80 rounded-xl p-3 border border-navy/10">
                   <p className="text-[11px] font-semibold text-navy/70 mb-1.5">
-                    Calificación del coach
+                    {studioCopy.coachRatingLabel}
                   </p>
                   <div className="flex gap-1.5">
                     {[1, 2, 3, 4, 5].map((star) => (
@@ -2230,23 +2255,23 @@ export default function StudioDetail() {
               {/* Vibe tags opcionales */}
               <div>
                 <p className="text-[11px] font-semibold text-navy/70 mb-1.5">
-                  Vibe de la clase (opcional)
+                  {studioCopy.classVibeLabel}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
-                  {REVIEW_VIBE_TAGS.map((tag) => {
-                    const active = selectedVibeTags.includes(tag);
+                  {REVIEW_VIBE_TAGS.map((tagObj) => {
+                    const active = selectedVibeTags.includes(tagObj.value);
                     return (
                       <button
                         type="button"
-                        key={tag}
-                        onClick={() => toggleVibeTag(tag)}
+                        key={tagObj.value}
+                        onClick={() => toggleVibeTag(tagObj.value)}
                         className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition ${
                           active
                             ? 'bg-navy text-cream'
                             : 'bg-white text-navy/70 border border-navy/10'
                         }`}
                       >
-                        {tag}
+                        {lang === 'en' ? tagObj.labelEn : tagObj.labelEs}
                       </button>
                     );
                   })}
@@ -2256,7 +2281,7 @@ export default function StudioDetail() {
               <textarea
                 rows={3}
                 required
-                placeholder="¿Qué tal la clase, la música, las instalaciones o el coach?"
+                placeholder={studioCopy.commentPlaceholder}
                 value={comment}
                 onChange={(e) => setComment(e.target.value)}
                 className="w-full px-3 py-2.5 rounded-xl bg-white border border-navy/10 text-xs focus:outline-none focus:border-navy resize-none"
@@ -2268,7 +2293,9 @@ export default function StudioDetail() {
                 className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-coral text-white text-xs font-semibold disabled:opacity-50"
               >
                 <Send className="w-3.5 h-3.5" />
-                {submitting ? 'Publicando...' : 'Publicar reseña'}
+                {submitting
+                  ? studioCopy.publishingReview
+                  : studioCopy.publishReviewBtn}
               </button>
             </form>
           )}
@@ -2279,8 +2306,8 @@ export default function StudioDetail() {
               <MessageSquare className="w-6 h-6 text-navy/30 mx-auto" />
               <p className="text-xs text-navy/60">
                 {selectedCoachFilter !== 'all'
-                  ? 'Aún no hay reseñas para este coach.'
-                  : 'Sé el primero en reseñar este estudio.'}
+                  ? studioCopy.noCoachReviews
+                  : studioCopy.beFirstToReview}
               </p>
               {selectedCoachFilter !== 'all' && (
                 <button
@@ -2288,7 +2315,7 @@ export default function StudioDetail() {
                   onClick={() => setSelectedCoachFilter('all')}
                   className="text-[11px] font-semibold text-coral underline"
                 >
-                  Ver todas las reseñas
+                  {studioCopy.seeAllReviews}
                 </button>
               )}
             </div>
@@ -2307,7 +2334,7 @@ export default function StudioDetail() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-navy">
-                        {rev.author_name || 'Miembro Orza'}
+                        {rev.author_name || studioCopy.memberFallback}
                       </span>
                       <span className="flex items-center gap-1 text-xs font-bold text-navy">
                         <Star className="w-3 h-3 fill-coral text-coral" />
@@ -2319,7 +2346,7 @@ export default function StudioDetail() {
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md bg-navy/5 text-navy">
                           <UserCheck className="w-3 h-3 text-coral" />
-                          Coach: {displayCoachName}
+                          {studioCopy.coachLabel} {displayCoachName}
                           {rev.coach_rating ? ` · ★ ${rev.coach_rating}` : ''}
                         </span>
                       </div>
@@ -2332,7 +2359,7 @@ export default function StudioDetail() {
                             key={tag}
                             className="text-[10px] px-2 py-0.5 rounded-full bg-white text-navy/70 border border-navy/10"
                           >
-                            {tag}
+                            {getVibeTagLabel(tag, lang)}
                           </span>
                         ))}
                       </div>
@@ -2352,17 +2379,17 @@ export default function StudioDetail() {
         {!studio.owner_id && effectivePlan === 'free' && (
           <section className="bg-cream/80 rounded-2xl p-4 border border-navy/10 text-center space-y-2">
             <p className="text-xs font-semibold text-navy">
-              ¿Eres dueño o parte del equipo de {studio.name}?
+              {studioCopy.claimOwnerQuestion.replace('{studio}', studio.name)}
             </p>
             <p className="text-[11px] text-navy/65 leading-relaxed">
-              Reclama tu perfil para subir tu logo oficial, fotos del estudio, gestionar coaches y activar promociones.
+              {studioCopy.claimOwnerDesc}
             </p>
             <a
               href={claimMailto}
               className="inline-flex items-center justify-center gap-1.5 mt-1 px-4 py-2 rounded-full bg-white border border-navy/15 text-navy text-xs font-semibold hover:bg-navy hover:text-cream transition shadow-xs"
             >
               <Mail className="w-3.5 h-3.5" />
-              Reclamar perfil
+              {studioCopy.claimProfileBtn}
             </a>
           </section>
         )}
@@ -2379,7 +2406,7 @@ export default function StudioDetail() {
               <button
                 onClick={() => setAuthPrompt(null)}
                 className="p-1.5 rounded-full bg-navy/5 text-navy hover:bg-navy/10 transition"
-                aria-label="Cerrar"
+                aria-label={studioCopy.closeAria}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2390,17 +2417,18 @@ export default function StudioDetail() {
               style={{ fontFamily: 'var(--font-serif), serif' }}
             >
               {authPrompt === 'passport'
-                ? 'Inicia sesión para hacer check-in'
+                ? studioCopy.modalPassportTitle
                 : authPrompt === 'promo'
-                ? 'Inicia sesión para reclamar tu cupón'
-                : 'Solo la comunidad de Orza puede reseñar'}
+                ? studioCopy.modalPromoTitle
+                : studioCopy.modalReviewTitle}
             </h2>
             <p className="text-xs text-navy/70 mt-2 leading-relaxed">
-              {authPrompt === 'passport'
-                ? `Crea tu cuenta gratis o inicia sesión para registrar tus visitas a ${studio.name} y llevar tu historial en el Passport.`
+              {(authPrompt === 'passport'
+                ? studioCopy.modalPassportDesc
                 : authPrompt === 'promo'
-                ? `Crea tu cuenta gratis o inicia sesión para guardar promociones y cupones exclusivos de ${studio.name} en tu perfil.`
-                : `Crea tu cuenta gratis o inicia sesión para compartir tu reseña sobre ${studio.name} y ayudar a la comunidad.`}
+                ? studioCopy.modalPromoDesc
+                : studioCopy.modalReviewDesc
+              ).replace('{studio}', studio.name)}
             </p>
 
             <div className="mt-5 flex flex-col gap-2.5">
@@ -2408,13 +2436,13 @@ export default function StudioDetail() {
                 href={redirectUrl}
                 className="w-full py-3 px-4 rounded-xl bg-navy text-cream text-xs font-semibold text-center hover:opacity-95 transition"
               >
-                Registrarse / Iniciar sesión
+                {studioCopy.modalSignInBtn}
               </Link>
               <button
                 onClick={() => setAuthPrompt(null)}
                 className="w-full py-2.5 px-4 rounded-xl bg-white border border-navy/15 text-navy text-xs font-medium hover:bg-navy/5 transition"
               >
-                Seguir explorando
+                {studioCopy.modalKeepExploring}
               </button>
             </div>
           </div>
