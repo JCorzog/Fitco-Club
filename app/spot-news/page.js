@@ -161,30 +161,32 @@ export default function SpotNewsPage() {
     activeTab === 'promo_drop' ? promoDrops : recoveryArticles;
 
   return (
-    <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-24">
+    <main className="max-w-md md:max-w-6xl mx-auto min-h-screen px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-12">
       {/* Header Editorial + Selector ES / EN */}
       <header className="mb-5">
-        <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex md:hidden items-center justify-between gap-2 mb-3">
           <OrzaBrandLink variant="compact" />
           <LangToggle />
         </div>
 
-        <div className="bg-navy text-cream rounded-3xl p-5 shadow-sm space-y-2">
+        <div className="bg-navy text-cream rounded-3xl p-5 md:p-7 shadow-sm space-y-2">
           <p className="text-[10px] uppercase tracking-[0.2em] text-coral font-bold flex items-center gap-1.5">
             <Newspaper className="w-3.5 h-3.5" /> {t.eyebrow}
           </p>
           <h1
-            className="text-3xl font-semibold leading-tight"
+            className="text-3xl md:text-4xl font-semibold leading-tight"
             style={{ fontFamily: 'var(--font-serif), serif' }}
           >
             {t.title}
           </h1>
-          <p className="text-xs text-cream/80 leading-relaxed">{t.subtitle}</p>
+          <p className="text-xs md:text-sm text-cream/80 leading-relaxed max-w-2xl">
+            {t.subtitle}
+          </p>
         </div>
       </header>
 
       {/* Selector de pestañas: Promos & Drops / Recovery & Salud */}
-      <div className="grid grid-cols-2 rounded-2xl bg-white p-1 border border-navy/10 gap-1 mb-5 shadow-2xs">
+      <div className="grid grid-cols-2 rounded-2xl bg-white p-1 border border-navy/10 gap-1 mb-5 shadow-2xs md:max-w-md">
         <button
           type="button"
           onClick={() => setActiveTab('promo_drop')}
@@ -220,13 +222,13 @@ export default function SpotNewsPage() {
       {loading ? (
         <p className="text-center text-sm text-navy/50 py-14">{t.loading}</p>
       ) : visibleItems.length === 0 ? (
-        <div className="bg-white rounded-2xl p-8 text-center border border-navy/5 shadow-sm">
+        <div className="bg-white rounded-2xl p-8 text-center border border-navy/5 shadow-sm max-w-md">
           <p className="text-xs text-navy/65">
             {activeTab === 'promo_drop' ? t.emptyPromos : t.emptyRecovery}
           </p>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 items-start">
           {visibleItems.map((item) => {
             const linkedStudio =
               item.studios ||

@@ -50,7 +50,7 @@ export default function ResetPasswordPage() {
         onSubmit={handleUpdatePassword}
         className="w-full max-w-md bg-white p-6 rounded-2xl border border-navy/10 shadow-sm space-y-4"
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex md:hidden items-center justify-between gap-2">
           <OrzaBrandLink variant="compact" />
           <LangToggle />
         </div>

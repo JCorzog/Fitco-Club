@@ -1,4 +1,5 @@
 import './globals.css';
+import DesktopNav from '../components/DesktopNav';
 import Footer from '../components/Footer';
 import { OrzaLangProvider } from '../lib/i18n';
 
@@ -53,10 +54,11 @@ export default function RootLayout({ children }) {
         />
       </head>
       <body
-        className="bg-cream text-navy antialiased min-h-screen flex flex-col md:pb-16"
+        className="bg-cream text-navy antialiased min-h-screen flex flex-col"
         style={{ fontFamily: 'var(--font-sans), sans-serif' }}
       >
         <OrzaLangProvider>
+          <DesktopNav />
           <div className="flex-1">{children}</div>
           <Footer />
         </OrzaLangProvider>

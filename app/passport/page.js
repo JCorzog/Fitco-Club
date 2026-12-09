@@ -209,10 +209,10 @@ export default function PassportPage() {
   );
 
   return (
-    <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-24">
+    <main className="max-w-md md:max-w-6xl mx-auto min-h-screen px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-12">
       {/* Header */}
       <header className="mb-6">
-        <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex md:hidden items-center justify-between gap-2 mb-3">
           <OrzaBrandLink variant="compact" />
           <LangToggle />
         </div>
@@ -220,7 +220,7 @@ export default function PassportPage() {
           {t.eyebrow}
         </p>
         <h1
-          className="text-3xl font-semibold text-navy leading-none"
+          className="text-3xl md:text-4xl font-semibold text-navy leading-none"
           style={{ fontFamily: 'var(--font-serif), serif' }}
         >
           {t.title}
@@ -229,7 +229,7 @@ export default function PassportPage() {
 
       {/* Banner de comunidad si no hay sesión */}
       {!loading && !userId && (
-        <div className="bg-white rounded-2xl p-4 mb-5 border border-navy/10 shadow-sm flex items-center justify-between gap-3">
+        <div className="bg-white rounded-2xl p-4 mb-5 border border-navy/10 shadow-sm flex items-center justify-between gap-3 max-w-2xl">
           <div className="flex items-start gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-full bg-navy/10 text-navy flex items-center justify-center shrink-0 mt-0.5">
               <Lock className="w-3.5 h-3.5" />
@@ -253,7 +253,7 @@ export default function PassportPage() {
       )}
 
       {/* Tarjeta de Progreso Dual */}
-      <div className="bg-navy text-cream rounded-2xl p-5 mb-6 shadow-sm">
+      <div className="bg-navy text-cream rounded-2xl p-5 md:p-6 mb-6 shadow-sm max-w-2xl">
         <div className="flex items-end justify-between mb-3">
           <div>
             <p className="text-[11px] uppercase tracking-[0.15em] text-cream/60">
@@ -288,7 +288,7 @@ export default function PassportPage() {
       {loading ? (
         <p className="text-center text-sm text-navy/50 py-12">{t.loading}</p>
       ) : groupedStudios.length === 0 ? (
-        <div className="bg-white rounded-2xl p-8 text-center border border-navy/5 shadow-sm">
+        <div className="bg-white rounded-2xl p-8 text-center border border-navy/5 shadow-sm max-w-md">
           <BookOpen className="w-8 h-8 text-navy/25 mx-auto mb-3" />
           <p className="text-sm font-medium text-navy mb-1">
             {t.emptyTitle}
@@ -304,7 +304,7 @@ export default function PassportPage() {
           </Link>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4 items-start">
           {groupedStudios.map((studio) => {
             const isExpanded = expandedStudioId === studio.id;
 

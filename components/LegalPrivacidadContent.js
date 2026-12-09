@@ -19,7 +19,7 @@ export default function LegalPrivacidadContent() {
           >
             {t.backLink}
           </Link>
-          <LangToggle />
+          <LangToggle className="md:hidden" />
         </div>
 
         <header className="space-y-2 border-b border-navy/10 pb-6">

@@ -407,23 +407,45 @@ export default function Home() {
   const availableTiers = USER_SELECTABLE_TIERS_BY_APP[appFilter] || [];
 
   return (
-    <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-24">
+    <main className="max-w-md md:max-w-6xl mx-auto min-h-screen px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-12">
       {/* Header Editorial */}
-      <header className="flex items-center justify-between gap-2 mb-3">
-        <OrzaBrandLink variant="full" />
+      <header className="flex items-center justify-between gap-2 mb-3 md:mb-5">
+        <div className="md:hidden">
+          <OrzaBrandLink variant="full" />
+        </div>
+        <div className="hidden md:block">
+          <p className="text-[10px] uppercase tracking-[0.22em] text-navy/50 font-semibold">
+            CDMX · The Fitness Guide
+          </p>
+          <h1
+            className="text-4xl font-semibold tracking-tight text-navy leading-none mt-1"
+            style={{ fontFamily: 'var(--font-serif), serif' }}
+          >
+            Orza Guide
+          </h1>
+        </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {/* Selector ligero ES / EN */}
-          <LangToggle />
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Selector ligero ES / EN (oculto en desktop porque ya está en DesktopNav) */}
+          <LangToggle className="md:hidden" />
 
-          <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-navy/5 text-navy whitespace-nowrap">
+          <Link
+            href="/visitantes"
+            className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white border border-navy/10 text-xs font-medium text-navy/80 hover:border-coral hover:text-coral transition shadow-2xs"
+          >
+            <Globe className="w-3.5 h-3.5 text-coral" />
+            <span>{t.visitorsLink}</span>
+            <span className="text-navy/40">· CDMX Drop-in →</span>
+          </Link>
+
+          <span className="text-[11px] font-medium px-3 py-1.5 rounded-full bg-navy/5 text-navy whitespace-nowrap">
             {filtered.length} {t.studiosCount}
           </span>
         </div>
       </header>
 
-      {/* Acceso discreto a Guía para Visitantes */}
-      <div className="flex items-center justify-between gap-2 mb-3.5">
+      {/* Acceso discreto a Guía para Visitantes (móvil) */}
+      <div className="flex md:hidden items-center justify-between gap-2 mb-3.5">
         <Link
           href="/visitantes"
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-navy/10 text-[11px] font-medium text-navy/80 hover:border-coral hover:text-coral transition shadow-2xs"
@@ -434,20 +456,22 @@ export default function Home() {
         </Link>
       </div>
 
-      {/* Buscador */}
-      <div className="relative mb-3">
-        <Search className="w-4 h-4 absolute left-3.5 top-3.5 text-navy/40" />
-        <input
-          type="text"
-          placeholder={t.searchPlaceholder}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="w-full pl-10 pr-4 py-3 rounded-2xl bg-white border border-navy/10 text-sm focus:outline-none focus:border-navy shadow-sm"
-        />
-      </div>
+      {/* Barra de búsqueda + filtros (apilada en móvil, horizontal y ordenada en escritorio) */}
+      <div className="md:flex md:items-center md:gap-3 md:mb-5">
+        {/* Buscador */}
+        <div className="relative mb-3 md:mb-0 md:w-80 lg:w-96 shrink-0">
+          <Search className="w-4 h-4 absolute left-3.5 top-3.5 text-navy/40" />
+          <input
+            type="text"
+            placeholder={t.searchPlaceholder}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full pl-10 pr-4 py-3 md:py-2.5 rounded-2xl bg-white border border-navy/10 text-sm focus:outline-none focus:border-navy shadow-sm"
+          />
+        </div>
 
-      {/* Barra Compacta de Filtros */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-4 mb-1 no-scrollbar">
+        {/* Barra Compacta de Filtros */}
+        <div className="flex items-center gap-2 overflow-x-auto md:flex-wrap md:overflow-visible pb-4 md:pb-0 mb-1 md:mb-0 no-scrollbar flex-1 min-w-0">
         {/* Botón Todos (Reset) */}
         <button
           onClick={resetAll}
@@ -574,6 +598,7 @@ export default function Home() {
             </span>
           )}
         </button>
+        </div>
       </div>
 
       {/* Nota sutil de inclusión jerárquica acumulativa cuando se filtra por nivel */}
@@ -610,7 +635,7 @@ export default function Home() {
           </button>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
           {filtered.map((studio) => {
             const distanceLabel = formatDistance(studio.distanceKm);
             const effectivePlan = getEffectivePlanTier(studio);
@@ -635,7 +660,7 @@ export default function Home() {
               <Link
                 href={`/studio/${studio.slug}`}
                 key={studio.id}
-                className={`block bg-white rounded-2xl overflow-hidden border shadow-sm hover:shadow-md transition ${
+                className={`flex flex-col bg-white rounded-2xl overflow-hidden border shadow-sm hover:shadow-md transition ${
                   effectivePlan === 'featured'
                     ? 'border-coral/35'
                     : 'border-navy/5'
@@ -725,7 +750,7 @@ export default function Home() {
                 </div>
 
                 {/* Contenido de la Tarjeta */}
-                <div className="p-4">
+                <div className="p-4 flex-1 flex flex-col">
                   <div className="flex justify-between items-start gap-2 mb-1.5">
                     <div className="min-w-0">
                       <h2 className="font-semibold text-base text-navy leading-snug">
@@ -808,7 +833,7 @@ export default function Home() {
                   </div>
 
                   {/* Badges de Membresías */}
-                  <div className="flex flex-wrap gap-1.5 pt-2.5 border-t border-navy/5 text-[11px]">
+                  <div className="flex flex-wrap gap-1.5 pt-2.5 mt-auto border-t border-navy/5 text-[11px]">
                     {studio.wellhub_tier && studio.wellhub_tier !== 'No' && (
                       <span className="px-2 py-0.5 rounded bg-navy/5 text-navy font-medium">
                         Wellhub · {studio.wellhub_tier}
@@ -834,8 +859,8 @@ export default function Home() {
 
       {/* Modal de Filtros Avanzados (3 rayas) */}
       {showFilters && (
-        <div className="fixed inset-0 z-50 bg-navy/40 backdrop-blur-xs flex items-end justify-center">
-          <div className="bg-cream w-full max-w-md rounded-t-3xl p-5 max-h-[85vh] overflow-y-auto shadow-xl">
+        <div className="fixed inset-0 z-50 bg-navy/40 backdrop-blur-xs flex items-end md:items-center justify-center md:p-4">
+          <div className="bg-cream w-full max-w-md rounded-t-3xl md:rounded-3xl p-5 max-h-[85vh] overflow-y-auto shadow-xl">
             <div className="flex items-center justify-between mb-5">
               <h3
                 className="text-2xl font-semibold text-navy"

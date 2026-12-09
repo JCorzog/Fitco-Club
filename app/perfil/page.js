@@ -620,9 +620,9 @@ export default function PerfilPage() {
   const selectableTiers = USER_SELECTABLE_TIERS_BY_APP[membership] || [];
 
   return (
-    <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-24">
+    <main className="max-w-md md:max-w-6xl mx-auto min-h-screen px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-12">
       <header className="mb-6">
-        <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex md:hidden items-center justify-between gap-2 mb-3">
           <OrzaBrandLink variant="compact" />
           <div className="flex items-center gap-2.5">
             <LangToggle />
@@ -636,16 +636,26 @@ export default function PerfilPage() {
             )}
           </div>
         </div>
-        <div>
-          <p className="text-[10px] uppercase tracking-[0.2em] text-navy/50 mb-1">
-            {profileCopy.eyebrow}
-          </p>
-          <h1
-            className="text-3xl font-semibold text-navy leading-none"
-            style={{ fontFamily: 'var(--font-serif), serif' }}
-          >
-            {profileCopy.title}
-          </h1>
+        <div className="flex items-end justify-between gap-4">
+          <div>
+            <p className="text-[10px] uppercase tracking-[0.2em] text-navy/50 mb-1">
+              {profileCopy.eyebrow}
+            </p>
+            <h1
+              className="text-3xl md:text-4xl font-semibold text-navy leading-none"
+              style={{ fontFamily: 'var(--font-serif), serif' }}
+            >
+              {profileCopy.title}
+            </h1>
+          </div>
+          {user && (
+            <button
+              onClick={handleSignOut}
+              className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-navy/10 text-xs font-medium text-navy/65 hover:text-coral hover:border-coral/40 transition"
+            >
+              <LogOut className="w-3.5 h-3.5" /> {profileCopy.signOut}
+            </button>
+          )}
         </div>
       </header>
 
@@ -654,7 +664,7 @@ export default function PerfilPage() {
           {profileCopy.loading}
         </p>
       ) : !user ? (
-        <div className="bg-white rounded-2xl p-5 border border-navy/5 shadow-sm">
+        <div className="bg-white rounded-2xl p-5 md:p-6 border border-navy/5 shadow-sm max-w-md mx-auto">
           {redirectTo === '/top4' && (
             <div className="mb-4 px-3.5 py-2.5 rounded-xl bg-cream border border-navy/10 text-[11px] text-navy/80">
               {profileCopy.redirectTop4Prefix} <strong>Top 4</strong>{' '}
@@ -810,7 +820,8 @@ export default function PerfilPage() {
           </form>
         </div>
       ) : (
-        <>
+        <div className="lg:grid lg:grid-cols-12 lg:gap-8 lg:items-start">
+          <div className="lg:col-span-5">
           {hasAdminAccess && (
             <Link
               href="/admin"
@@ -1027,7 +1038,9 @@ export default function PerfilPage() {
               </div>
             </div>
           </div>
+          </div>
 
+          <div className="lg:col-span-7">
           {/* Sección Mis Cupones (promotion_claims) */}
           <section className="mb-5 bg-white rounded-2xl p-4 border border-navy/10 shadow-sm space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -1415,7 +1428,8 @@ export default function PerfilPage() {
               )}
             </button>
           </form>
-        </>
+          </div>
+        </div>
       )}
 
       <BottomNav />

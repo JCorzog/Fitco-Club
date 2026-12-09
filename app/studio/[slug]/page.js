@@ -1033,148 +1033,223 @@ export default function StudioDetail() {
     Boolean(selectedCoachId && selectedCoachId !== '__other__') ||
     (selectedCoachId === '__other__' && coachName.trim().length > 0);
 
-  return (
-    <main className="max-w-md mx-auto min-h-screen pb-24">
-      {/* Portada Hero */}
-      <div className="relative h-64 w-full bg-navy">
-        <img
-          src={
-            studio.image_url ||
-            getFallbackImage(studio.name, studio.disciplines, studio.classes)
-          }
-          alt={studio.name}
-          onError={(e) => {
-            const fallback = getFallbackImage(
-              studio.name,
-              studio.disciplines,
-              studio.classes
-            );
-            if (e.currentTarget.src !== fallback) {
-              e.currentTarget.src = fallback;
-            } else {
-              e.currentTarget.style.display = 'none';
-            }
-          }}
-          className="w-full h-full object-cover"
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-navy/90 via-navy/30 to-navy/30" />
+  const googleMapsUrl =
+    typeof studio.lat === 'number' && typeof studio.lng === 'number'
+      ? `https://www.google.com/maps/search/?api=1&query=${studio.lat},${studio.lng}`
+      : studio.address || studio.zone
+      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+          `${studio.name} ${studio.address || studio.zone} CDMX`
+        )}`
+      : null;
 
-        {/* Botón Volver / Marca Orza hacia Home */}
+  const claimProfileCard = !studio.owner_id && effectivePlan === 'free' && (
+    <section className="bg-cream/80 rounded-2xl p-4 border border-navy/10 text-center space-y-2">
+      <p className="text-xs font-semibold text-navy">
+        {studioCopy.claimOwnerQuestion.replace('{studio}', studio.name)}
+      </p>
+      <p className="text-[11px] text-navy/65 leading-relaxed">
+        {studioCopy.claimOwnerDesc}
+      </p>
+      <a
+        href={claimMailto}
+        className="inline-flex items-center justify-center gap-1.5 mt-1 px-4 py-2 rounded-full bg-white border border-navy/15 text-navy text-xs font-semibold hover:bg-navy hover:text-cream transition shadow-xs"
+      >
+        <Mail className="w-3.5 h-3.5" />
+        {studioCopy.claimProfileBtn}
+      </a>
+    </section>
+  );
+
+  return (
+    <main className="max-w-md md:max-w-6xl mx-auto min-h-screen pb-24 md:pb-12 md:px-6 lg:px-8 md:pt-6">
+      {/* Breadcrumb volver en escritorio */}
+      <div className="hidden md:flex items-center justify-between mb-4">
         <Link
           href="/"
-          className="absolute top-5 left-4 flex items-center gap-1.5 bg-cream/95 backdrop-blur text-navy px-3 py-1.5 rounded-full text-xs font-medium shadow-sm hover:bg-white transition"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-navy/65 hover:text-coral transition"
         >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <img
-            src="/orza-logo.png"
-            alt="Orza"
-            onError={(e) => {
-              e.currentTarget.style.display = 'none';
-            }}
-            className="w-4 h-4 object-contain grayscale contrast-200 brightness-50"
-          />
-          <span
-            className="font-semibold text-sm leading-none"
-            style={{ fontFamily: 'var(--font-serif), serif' }}
-          >
-            Orza
-          </span>
+          <ArrowLeft className="w-3.5 h-3.5" /> {studioCopy.backToExplore}
         </Link>
-
-        {/* Rating, Exigencia y selector de idioma */}
-        <div className="absolute top-5 right-4 flex items-center gap-1.5">
-          <LangToggle />
-          {studio.intensity_level && (
-            <span className="flex items-center gap-1 bg-navy/80 backdrop-blur text-cream px-2.5 py-1 rounded-full text-xs font-medium">
-              <Flame className="w-3.5 h-3.5 text-coral" />
-              {studio.intensity_level}/5
-            </span>
-          )}
-          <span className="flex items-center gap-1 bg-cream/95 backdrop-blur px-2.5 py-1 rounded-full text-xs font-bold text-navy shadow-sm">
-            <Star className="w-3.5 h-3.5 fill-coral text-coral" />
-            {studio.avg_rating > 0 ? studio.avg_rating : 'New'}
-          </span>
-        </div>
-
-        {/* Logo, Insignia de Plan B2B y Título sobre la portada */}
-        <div className="absolute bottom-4 inset-x-5 flex items-end gap-3 text-cream">
-          <StudioLogo studio={studio} size="md" />
-          <div className="min-w-0 flex-1 pr-2">
-            {effectivePlan !== 'free' && (
-              <div className="mb-1">
-                <span
-                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider shadow-sm ${
-                    effectivePlan === 'featured'
-                      ? 'bg-coral text-white'
-                      : 'bg-cream/95 text-navy'
-                  }`}
-                >
-                  {effectivePlan === 'featured' ? (
-                    <Award className="w-3 h-3" />
-                  ) : (
-                    <BadgeCheck className="w-3 h-3 text-coral" />
-                  )}
-                  {planBadgeLabel}
-                </span>
-              </div>
-            )}
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] uppercase tracking-[0.12em] text-cream/85 mb-0.5">
-              <span className="inline-flex items-center gap-1 min-w-0">
-                <MapPin className="w-3 h-3 shrink-0" />
-                <span className="truncate">{studio.zone}</span>
-              </span>
-              {dropinPriceLabel ? (
-                <span className="whitespace-nowrap text-cream/90">
-                  · {studioCopy.dropinHeroLabel} {dropinPriceLabel}
-                </span>
-              ) : studio.price_from ? (
-                <span className="whitespace-nowrap text-cream/90">
-                  · {studioCopy.fromHeroLabel} ${studio.price_from} MXN
-                </span>
-              ) : null}
-            </div>
-            <h1
-              className="text-2xl font-semibold leading-tight truncate pr-1"
-              style={{ fontFamily: 'var(--font-serif), serif' }}
-            >
-              {studio.name}
-            </h1>
-          </div>
-        </div>
       </div>
 
-      <div className="px-4 pt-5 space-y-5">
-        {/* Acciones Rápidas: Passport Check-in y Top 4 */}
-        <div className="grid grid-cols-2 gap-2.5">
-          <button
-            onClick={handlePassportCheckIn}
-            disabled={checkingIn}
-            className={`flex items-center justify-center gap-2 py-3 rounded-2xl text-xs font-semibold transition border disabled:opacity-60 ${
-              visitedToday || visitCount > 0
-                ? 'bg-navy text-cream border-navy'
-                : 'bg-white text-navy border-navy/15 shadow-sm'
-            }`}
-          >
-            {!userId && visitCount === 0 ? (
-              <Lock className="w-3.5 h-3.5 text-navy/60" />
-            ) : (
-              <BookOpen className="w-4 h-4" />
-            )}
-            {passportButtonLabel}
-          </button>
+      <div className="lg:grid lg:grid-cols-12 lg:gap-x-8 lg:gap-y-6 lg:items-start">
+        {/* Portada Hero (Izquierda fila 1 en escritorio) */}
+        <div className="relative h-64 md:h-80 w-full bg-navy md:rounded-3xl md:overflow-hidden shadow-sm lg:col-span-8 lg:col-start-1 lg:row-start-1">
+          <img
+            src={
+              studio.image_url ||
+              getFallbackImage(studio.name, studio.disciplines, studio.classes)
+            }
+            alt={studio.name}
+            onError={(e) => {
+              const fallback = getFallbackImage(
+                studio.name,
+                studio.disciplines,
+                studio.classes
+              );
+              if (e.currentTarget.src !== fallback) {
+                e.currentTarget.src = fallback;
+              } else {
+                e.currentTarget.style.display = 'none';
+              }
+            }}
+            className="w-full h-full object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-navy/90 via-navy/30 to-navy/30" />
 
-          <button
-            onClick={toggleTop4}
-            className={`flex items-center justify-center gap-2 py-3 rounded-2xl text-xs font-semibold transition border ${
-              inTop4
-                ? 'bg-coral text-white border-coral'
-                : 'bg-white text-navy border-navy/15 shadow-sm'
-            }`}
+          {/* Botón Volver / Marca Orza hacia Home (solo móvil; en desktop está DesktopNav + breadcrumb) */}
+          <Link
+            href="/"
+            className="md:hidden absolute top-5 left-4 flex items-center gap-1.5 bg-cream/95 backdrop-blur text-navy px-3 py-1.5 rounded-full text-xs font-medium shadow-sm hover:bg-white transition"
           >
-            <Trophy className="w-4 h-4" />
-            {inTop4 ? studioCopy.inYourTop4 : studioCopy.addToTop4}
-          </button>
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <img
+              src="/orza-logo.png"
+              alt="Orza"
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+              }}
+              className="w-4 h-4 object-contain grayscale contrast-200 brightness-50"
+            />
+            <span
+              className="font-semibold text-sm leading-none"
+              style={{ fontFamily: 'var(--font-serif), serif' }}
+            >
+              Orza
+            </span>
+          </Link>
+
+          {/* Rating, Exigencia y selector de idioma */}
+          <div className="absolute top-5 right-4 flex items-center gap-1.5">
+            <LangToggle className="md:hidden" />
+            {studio.intensity_level && (
+              <span className="flex items-center gap-1 bg-navy/80 backdrop-blur text-cream px-2.5 py-1 rounded-full text-xs font-medium">
+                <Flame className="w-3.5 h-3.5 text-coral" />
+                {studio.intensity_level}/5
+              </span>
+            )}
+            <span className="flex items-center gap-1 bg-cream/95 backdrop-blur px-2.5 py-1 rounded-full text-xs font-bold text-navy shadow-sm">
+              <Star className="w-3.5 h-3.5 fill-coral text-coral" />
+              {studio.avg_rating > 0 ? studio.avg_rating : 'New'}
+            </span>
+          </div>
+
+          {/* Logo, Insignia de Plan B2B y Título sobre la portada */}
+          <div className="absolute bottom-4 inset-x-5 flex items-end gap-3 text-cream">
+            <StudioLogo studio={studio} size="md" />
+            <div className="min-w-0 flex-1 pr-2">
+              {effectivePlan !== 'free' && (
+                <div className="mb-1">
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider shadow-sm ${
+                      effectivePlan === 'featured'
+                        ? 'bg-coral text-white'
+                        : 'bg-cream/95 text-navy'
+                    }`}
+                  >
+                    {effectivePlan === 'featured' ? (
+                      <Award className="w-3 h-3" />
+                    ) : (
+                      <BadgeCheck className="w-3 h-3 text-coral" />
+                    )}
+                    {planBadgeLabel}
+                  </span>
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] uppercase tracking-[0.12em] text-cream/85 mb-0.5">
+                <span className="inline-flex items-center gap-1 min-w-0">
+                  <MapPin className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{studio.zone}</span>
+                </span>
+                {dropinPriceLabel ? (
+                  <span className="whitespace-nowrap text-cream/90">
+                    · {studioCopy.dropinHeroLabel} {dropinPriceLabel}
+                  </span>
+                ) : studio.price_from ? (
+                  <span className="whitespace-nowrap text-cream/90">
+                    · {studioCopy.fromHeroLabel} ${studio.price_from} MXN
+                  </span>
+                ) : null}
+              </div>
+              <h1
+                className="text-2xl md:text-3xl font-semibold leading-tight truncate pr-1"
+                style={{ fontFamily: 'var(--font-serif), serif' }}
+              >
+                {studio.name}
+              </h1>
+            </div>
+          </div>
         </div>
+
+        {/* Columna derecha fija en escritorio (acciones, ubicación/mapa, promociones y reclamar perfil) */}
+        <aside className="px-4 md:px-0 pt-5 lg:pt-0 space-y-5 lg:col-span-4 lg:col-start-9 lg:row-start-1 lg:row-span-2 lg:sticky lg:top-24">
+          {/* Acciones Rápidas: Passport Check-in y Top 4 */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              onClick={handlePassportCheckIn}
+              disabled={checkingIn}
+              className={`flex items-center justify-center gap-2 py-3 rounded-2xl text-xs font-semibold transition border disabled:opacity-60 ${
+                visitedToday || visitCount > 0
+                  ? 'bg-navy text-cream border-navy'
+                  : 'bg-white text-navy border-navy/15 shadow-sm'
+              }`}
+            >
+              {!userId && visitCount === 0 ? (
+                <Lock className="w-3.5 h-3.5 text-navy/60" />
+              ) : (
+                <BookOpen className="w-4 h-4" />
+              )}
+              {passportButtonLabel}
+            </button>
+
+            <button
+              onClick={toggleTop4}
+              className={`flex items-center justify-center gap-2 py-3 rounded-2xl text-xs font-semibold transition border ${
+                inTop4
+                  ? 'bg-coral text-white border-coral'
+                  : 'bg-white text-navy border-navy/15 shadow-sm'
+              }`}
+            >
+              <Trophy className="w-4 h-4" />
+              {inTop4 ? studioCopy.inYourTop4 : studioCopy.addToTop4}
+            </button>
+          </div>
+
+          {/* Tarjeta de ubicación y mapa */}
+          {(studio.zone || studio.address || googleMapsUrl) && (
+            <section className="bg-white rounded-2xl p-4 border border-navy/10 shadow-sm space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-coral/15 text-coral flex items-center justify-center shrink-0 mt-0.5">
+                  <MapPin className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-navy/45">
+                    {studioCopy.locationCardTitle}
+                  </p>
+                  <p className="text-xs font-semibold text-navy mt-0.5">
+                    {studio.zone} · CDMX
+                  </p>
+                  {studio.address && (
+                    <p className="text-[11px] text-navy/65 mt-0.5 leading-snug">
+                      {studio.address}
+                    </p>
+                  )}
+                </div>
+              </div>
+              {googleMapsUrl && (
+                <a
+                  href={googleMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-cream text-navy text-[11px] font-semibold border border-navy/10 hover:border-coral hover:text-coral transition"
+                >
+                  <MapPin className="w-3.5 h-3.5 text-coral" />
+                  {studioCopy.openInMaps}
+                  <ExternalLink className="w-3 h-3 opacity-70" />
+                </a>
+              )}
+            </section>
+          )}
 
         {/* Tarjeta discreta "En Spot News" si el estudio tiene publicaciones activas */}
         {studioSpotNews.length > 0 && (
@@ -1683,6 +1758,14 @@ export default function StudioDetail() {
           </section>
         )}
 
+          {/* Reclamar perfil en sidebar lateral (escritorio) */}
+          {claimProfileCard && (
+            <div className="hidden lg:block">{claimProfileCard}</div>
+          )}
+        </aside>
+
+        {/* Columna izquierda fila 2 en escritorio: Vibe, Membresías, Clases, Logística, Coaches y Reseñas */}
+        <div className="px-4 md:px-0 pt-5 lg:pt-0 space-y-5 lg:col-span-8 lg:col-start-1 lg:row-start-2">
         {/* Vibe / Estilo */}
         {studio.style_vibe && (
           <div className="bg-white rounded-2xl p-4 border border-navy/5 shadow-sm">
@@ -2375,24 +2458,11 @@ export default function StudioDetail() {
           )}
         </section>
 
-        {/* Reclamar Perfil (solo si aún no tiene dueño asignado) */}
-        {!studio.owner_id && effectivePlan === 'free' && (
-          <section className="bg-cream/80 rounded-2xl p-4 border border-navy/10 text-center space-y-2">
-            <p className="text-xs font-semibold text-navy">
-              {studioCopy.claimOwnerQuestion.replace('{studio}', studio.name)}
-            </p>
-            <p className="text-[11px] text-navy/65 leading-relaxed">
-              {studioCopy.claimOwnerDesc}
-            </p>
-            <a
-              href={claimMailto}
-              className="inline-flex items-center justify-center gap-1.5 mt-1 px-4 py-2 rounded-full bg-white border border-navy/15 text-navy text-xs font-semibold hover:bg-navy hover:text-cream transition shadow-xs"
-            >
-              <Mail className="w-3.5 h-3.5" />
-              {studioCopy.claimProfileBtn}
-            </a>
-          </section>
+        {/* Reclamar Perfil en móvil (debajo de reseñas) */}
+        {claimProfileCard && (
+          <div className="lg:hidden">{claimProfileCard}</div>
         )}
+        </div>
       </div>
 
       {/* Modal de Registro / Inicio de Sesión para Passport, Reseñas o Promociones */}

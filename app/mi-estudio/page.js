@@ -1027,8 +1027,8 @@ export default function MyStudioPortalPage() {
 
   if (!userId || ownedStudios.length === 0) {
     return (
-      <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-24">
-        <div className="flex items-center justify-between gap-2 mb-10">
+      <main className="max-w-md md:max-w-4xl mx-auto min-h-screen px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-12">
+        <div className="flex md:hidden items-center justify-between gap-2 mb-10">
           <OrzaBrandLink variant="compact" />
           <LangToggle />
         </div>
@@ -1081,10 +1081,10 @@ export default function MyStudioPortalPage() {
   )}`;
 
   return (
-    <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-28 space-y-5">
+    <main className="max-w-md md:max-w-4xl mx-auto min-h-screen px-4 sm:px-6 lg:px-8 pt-6 pb-28 md:pb-12 space-y-5">
       {/* Header */}
       <header>
-        <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex md:hidden items-center justify-between gap-2 mb-3">
           <OrzaBrandLink variant="compact" />
           <div className="flex items-center gap-2.5">
             <LangToggle />
@@ -1105,16 +1105,37 @@ export default function MyStudioPortalPage() {
             </button>
           </div>
         </div>
-        <div className="flex items-center gap-2 text-coral text-[10px] font-bold uppercase tracking-[0.2em] mb-1">
-          <Building2 className="w-3.5 h-3.5" /> {t.portalEyebrow} ·{' '}
-          {currentMonthLabel}
+        <div className="flex items-end justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 text-coral text-[10px] font-bold uppercase tracking-[0.2em] mb-1">
+              <Building2 className="w-3.5 h-3.5" /> {t.portalEyebrow} ·{' '}
+              {currentMonthLabel}
+            </div>
+            <h1
+              className="text-3xl md:text-4xl font-semibold text-navy leading-none"
+              style={{ fontFamily: 'var(--font-serif), serif' }}
+            >
+              {t.pageTitle}
+            </h1>
+          </div>
+          <div className="hidden md:flex items-center gap-2.5">
+            {isAdminUser && (
+              <Link
+                href="/perfil"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white border border-navy/10 text-xs font-medium text-navy/70 hover:text-navy transition"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" /> {t.profileLink}
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white border border-navy/10 text-xs font-medium text-navy/65 hover:text-coral hover:border-coral/40 transition"
+            >
+              <LogOut className="w-3.5 h-3.5" /> {t.signOut}
+            </button>
+          </div>
         </div>
-        <h1
-          className="text-3xl font-semibold text-navy leading-none"
-          style={{ fontFamily: 'var(--font-serif), serif' }}
-        >
-          {t.pageTitle}
-        </h1>
       </header>
 
       {/* Selector de sucursal si el dueño administra más de un estudio */}

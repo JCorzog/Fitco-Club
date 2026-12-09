@@ -164,10 +164,10 @@ export default function Top4Page() {
   const slots = [0, 1, 2, 3];
 
   return (
-    <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-24">
+    <main className="max-w-md md:max-w-6xl mx-auto min-h-screen px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-12">
       {/* Header */}
       <header className="mb-6">
-        <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex md:hidden items-center justify-between gap-2 mb-3">
           <OrzaBrandLink variant="compact" />
           <LangToggle />
         </div>
@@ -175,22 +175,22 @@ export default function Top4Page() {
           {t.eyebrow}
         </p>
         <h1
-          className="text-3xl font-semibold text-navy leading-none"
+          className="text-3xl md:text-4xl font-semibold text-navy leading-none"
           style={{ fontFamily: 'var(--font-serif), serif' }}
         >
           {t.title}
         </h1>
-        <p className="text-xs text-navy/60 mt-2">
+        <p className="text-xs md:text-sm text-navy/60 mt-2">
           {t.subtitle}
         </p>
       </header>
 
-      {/* Grid 2x2 estilo Letterboxd */}
+      {/* Grid 2x2 en móvil / 4 columnas estilo Letterboxd en escritorio */}
       {loading ? (
         <p className="text-center text-sm text-navy/50 py-12">{t.loading}</p>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3.5">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5 md:gap-5">
             {slots.map((idx) => {
               const studio = studios[idx];
               if (!studio) {
@@ -269,7 +269,7 @@ export default function Top4Page() {
 
           {/* Botón Compartir en Stories */}
           {studios.length > 0 && (
-            <div className="mt-6">
+            <div className="mt-6 md:mt-8 max-w-md mx-auto">
               <button
                 onClick={handleShareStory}
                 disabled={sharing}
