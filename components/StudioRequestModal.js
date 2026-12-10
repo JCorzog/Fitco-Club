@@ -66,6 +66,16 @@ export default function StudioRequestModal({
       return;
     }
 
+    fetch('/api/studio-requests/notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        studio_name: cleanName,
+        zone: cleanZone,
+        instagram_or_link: cleanLink || null,
+      }),
+    }).catch(() => {});
+
     setSubmitted(true);
   }
 

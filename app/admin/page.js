@@ -3,7 +3,11 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
-import { PLAN_TIERS } from '../../lib/monetization';
+import {
+  PLAN_TIERS,
+  normalizeExternalUrl,
+  normalizeInstagramHandle,
+} from '../../lib/monetization';
 import { matchesSearchTokens } from '../../lib/search';
 import OrzaBrandLink from '../../components/OrzaBrandLink';
 import {
@@ -26,6 +30,11 @@ import {
   History,
   Award,
   BadgeCheck,
+  Inbox,
+  PlusCircle,
+  ExternalLink,
+  MapPin,
+  X,
 } from 'lucide-react';
 
 const ROLE_LABELS = {
@@ -45,7 +54,85 @@ const ACTION_LABELS = {
   ASSIGN_STUDIO_OWNER: 'Asignación dueño',
   DELETE_REVIEW: 'Reseña eliminada',
   CHANGE_STUDIO_PLAN: 'Cambio de plan B2B',
+  APPROVE_STUDIO_REQUEST: 'Solicitud aprobada',
+  REJECT_STUDIO_REQUEST: 'Solicitud descartada',
 };
+
+const REQUEST_STATUS_META = {
+  pending: {
+    label: 'Pendiente',
+    badgeClass: 'bg-coral/15 text-coral',
+    order: 0,
+  },
+  approved: {
+    label: 'Aprobado',
+    badgeClass: 'bg-emerald-50 text-emerald-700',
+    order: 1,
+  },
+  rejected: {
+    label: 'Descartado',
+    badgeClass: 'bg-navy/10 text-navy/60',
+    order: 2,
+  },
+};
+
+function slugifyStudioName(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function resolveStudioRequestLink(rawValue) {
+  const trimmed = String(rawValue || '').trim();
+  if (!trimmed) return null;
+
+  if (trimmed.startsWith('@')) {
+    const handle = normalizeInstagramHandle(trimmed);
+    if (/^[a-zA-Z0-9._]{1,30}$/.test(handle)) {
+      return {
+        label: `@${handle}`,
+        href: `https://instagram.com/${encodeURIComponent(handle)}`,
+      };
+    }
+    return { label: trimmed, href: null };
+  }
+
+  if (/^[a-zA-Z0-9_]{2,30}$/.test(trimmed)) {
+    return {
+      label: `@${trimmed}`,
+      href: `https://instagram.com/${encodeURIComponent(trimmed)}`,
+    };
+  }
+
+  const normalizedUrl = normalizeExternalUrl(trimmed);
+  if (!normalizedUrl) {
+    return {
+      label: trimmed,
+      href: null,
+    };
+  }
+
+  return {
+    label: trimmed,
+    href: normalizedUrl,
+  };
+}
+
+function formatRequestDate(isoString) {
+  if (!isoString) return '';
+  try {
+    return new Date(isoString).toLocaleDateString('es-MX', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+  } catch {
+    return '';
+  }
+}
 
 function toDateInputValue(isoString) {
   if (!isoString) return '';
@@ -101,7 +188,23 @@ export default function AdminPage() {
   const [voucherDesc, setVoucherDesc] = useState('1 Shake de proteína o clase cortesía');
   const [creatingVoucher, setCreatingVoucher] = useState(false);
 
-  const [tab, setTab] = useState('reviews'); // 'reviews' | 'studios' | 'users' | 'approvals'
+  // Solicitudes de estudios (public.studio_requests)
+  const [studioRequests, setStudioRequests] = useState([]);
+  const [requestStatusFilter, setRequestStatusFilter] = useState('pending'); // 'pending' | 'approved' | 'rejected'
+  const [processingRequestId, setProcessingRequestId] = useState(null);
+  const [approvingRequest, setApprovingRequest] = useState(null);
+  const [newStudioName, setNewStudioName] = useState('');
+  const [newStudioSlug, setNewStudioSlug] = useState('');
+  const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
+  const [newStudioZone, setNewStudioZone] = useState('');
+  const [newStudioAddress, setNewStudioAddress] = useState('');
+  const [newStudioLat, setNewStudioLat] = useState('');
+  const [newStudioLng, setNewStudioLng] = useState('');
+  const [newStudioLink, setNewStudioLink] = useState('');
+  const [creatingStudioFromRequest, setCreatingStudioFromRequest] = useState(false);
+  const [createStudioError, setCreateStudioError] = useState('');
+
+  const [tab, setTab] = useState('reviews'); // 'reviews' | 'studios' | 'requests' | 'users' | 'approvals'
 
   const isAdmin1 = myRole === 'admin_1' || myRole === 'admin';
   const isAdmin2 = myRole === 'admin_2';
@@ -158,6 +261,7 @@ export default function AdminPage() {
       approvalsRes,
       vouchersRes,
       logsRes,
+      studioRequestsRes,
     ] = await Promise.all([
       supabase.from('profiles').select('id', { count: 'exact', head: true }),
       supabase
@@ -190,6 +294,10 @@ export default function AdminPage() {
         .select('*')
         .order('created_at', { ascending: false })
         .limit(40),
+      supabase
+        .from('studio_requests')
+        .select('*')
+        .order('created_at', { ascending: false }),
     ]);
 
     setUsersCount(usersCountRes.count || 0);
@@ -198,6 +306,7 @@ export default function AdminPage() {
     if (approvalsRes.data) setApprovals(approvalsRes.data);
     if (vouchersRes.data) setVouchers(vouchersRes.data);
     if (logsRes.data) setAuditLogs(logsRes.data);
+    if (studioRequestsRes?.data) setStudioRequests(studioRequestsRes.data);
 
     if (studiosRes.data) {
       setStudios(studiosRes.data);
@@ -676,6 +785,205 @@ export default function AdminPage() {
     alert(`Código generado: ${randomCode}`);
   }
 
+  function openApproveStudioModal(req) {
+    if (!canWrite || !req) return;
+    const initialName = String(req.studio_name || '').trim();
+    setApprovingRequest(req);
+    setNewStudioName(initialName);
+    setNewStudioSlug(slugifyStudioName(initialName));
+    setSlugManuallyEdited(false);
+    setNewStudioZone(String(req.zone || '').trim());
+    setNewStudioAddress('');
+    setNewStudioLat('');
+    setNewStudioLng('');
+    setNewStudioLink(String(req.instagram_or_link || '').trim());
+    setCreateStudioError('');
+    setCreatingStudioFromRequest(false);
+  }
+
+  function closeApproveStudioModal() {
+    if (creatingStudioFromRequest) return;
+    setApprovingRequest(null);
+    setCreateStudioError('');
+  }
+
+  async function handleRejectStudioRequest(req) {
+    if (!canWrite || !req) return;
+    const ok = window.confirm(
+      `¿Seguro que quieres descartar la solicitud de "${req.studio_name}"?`
+    );
+    if (!ok) return;
+
+    setProcessingRequestId(req.id);
+    const { error } = await supabase
+      .from('studio_requests')
+      .update({ status: 'rejected' })
+      .eq('id', req.id);
+
+    setProcessingRequestId(null);
+
+    if (error) {
+      alert('Error al descartar la solicitud: ' + error.message);
+      return;
+    }
+
+    setStudioRequests((prev) =>
+      prev.map((item) =>
+        item.id === req.id ? { ...item, status: 'rejected' } : item
+      )
+    );
+    await logAuditEventSafely(
+      'REJECT_STUDIO_REQUEST',
+      { request_id: req.id, studio_name: req.studio_name, status: req.status || 'pending' },
+      { request_id: req.id, studio_name: req.studio_name, status: 'rejected' }
+    );
+    await refreshAuditLogs();
+  }
+
+  async function handleApproveAndCreateStudio(e) {
+    e.preventDefault();
+    if (!canWrite || !approvingRequest || creatingStudioFromRequest) return;
+
+    const cleanName = newStudioName.trim();
+    const cleanSlug = slugifyStudioName(newStudioSlug);
+    const cleanZone = newStudioZone.trim();
+    const cleanAddress = newStudioAddress.trim();
+    const rawLat = newStudioLat.trim();
+    const rawLng = newStudioLng.trim();
+    const rawLink = newStudioLink.trim();
+
+    if (!cleanName || !cleanSlug || !cleanZone) {
+      setCreateStudioError('Nombre, slug y zona son obligatorios.');
+      return;
+    }
+
+    let parsedLat = null;
+    if (rawLat !== '') {
+      const n = Number(rawLat);
+      if (Number.isNaN(n) || n < -90 || n > 90) {
+        setCreateStudioError('Latitud inválida (debe ser un número entre -90 y 90).');
+        return;
+      }
+      parsedLat = n;
+    }
+
+    let parsedLng = null;
+    if (rawLng !== '') {
+      const n = Number(rawLng);
+      if (Number.isNaN(n) || n < -180 || n > 180) {
+        setCreateStudioError('Longitud inválida (debe ser un número entre -180 y 180).');
+        return;
+      }
+      parsedLng = n;
+    }
+
+    const resolvedLink = resolveStudioRequestLink(rawLink);
+    if (rawLink && !resolvedLink?.href) {
+      setCreateStudioError(
+        'Instagram o sitio web inválido. Usa @usuario o una URL válida (ej. https://...).'
+      );
+      return;
+    }
+
+    setCreatingStudioFromRequest(true);
+    setCreateStudioError('');
+
+    const insertPayload = {
+      name: cleanName,
+      slug: cleanSlug,
+      zone: cleanZone,
+      plan_tier: 'free',
+      is_demo: false,
+    };
+
+    if (cleanAddress) insertPayload.address = cleanAddress;
+    if (parsedLat !== null) insertPayload.lat = parsedLat;
+    if (parsedLng !== null) insertPayload.lng = parsedLng;
+    if (resolvedLink?.href) insertPayload.website_url = resolvedLink.href;
+
+    const selectCols =
+      'id, name, slug, zone, owner_id, monthly_rewards, plan_tier, plan_status, featured_until, dropin_price';
+
+    let { data: createdStudio, error: insertError } = await supabase
+      .from('studios')
+      .insert(insertPayload)
+      .select(selectCols)
+      .single();
+
+    if (
+      insertError &&
+      (insertError.code === '42703' || insertError.code === 'PGRST204')
+    ) {
+      const fallbackPayload = { ...insertPayload };
+      const msg = String(insertError.message || '');
+      ['address', 'website_url', 'is_demo', 'plan_tier', 'lat', 'lng'].forEach((col) => {
+        if (msg.includes(col)) {
+          delete fallbackPayload[col];
+        }
+      });
+      const retryRes = await supabase
+        .from('studios')
+        .insert(fallbackPayload)
+        .select(selectCols)
+        .single();
+      createdStudio = retryRes.data;
+      insertError = retryRes.error;
+    }
+
+    if (insertError) {
+      setCreatingStudioFromRequest(false);
+      if (
+        insertError.code === '23505' ||
+        String(insertError.message || '').toLowerCase().includes('duplicate')
+      ) {
+        setCreateStudioError(
+          'Ya existe un estudio con ese slug. Edita el slug e intenta nuevamente.'
+        );
+      } else {
+        setCreateStudioError('Error al dar de alta el estudio: ' + insertError.message);
+      }
+      return;
+    }
+
+    const { error: updateReqError } = await supabase
+      .from('studio_requests')
+      .update({ status: 'approved' })
+      .eq('id', approvingRequest.id);
+
+    setCreatingStudioFromRequest(false);
+
+    if (createdStudio) {
+      setStudios((prev) =>
+        [...prev, createdStudio].sort((a, b) =>
+          String(a.name || '').localeCompare(String(b.name || ''), 'es')
+        )
+      );
+    }
+
+    if (updateReqError) {
+      setCreateStudioError(
+        `El estudio se creó, pero no se pudo actualizar la solicitud: ${updateReqError.message}`
+      );
+      return;
+    }
+
+    setStudioRequests((prev) =>
+      prev.map((item) =>
+        item.id === approvingRequest.id ? { ...item, status: 'approved' } : item
+      )
+    );
+
+    await logAuditEventSafely(
+      'APPROVE_STUDIO_REQUEST',
+      { request_id: approvingRequest.id, studio_name: approvingRequest.studio_name, status: 'pending' },
+      { request_id: approvingRequest.id, studio_id: createdStudio?.id, slug: cleanSlug, status: 'approved' }
+    );
+    await refreshAuditLogs();
+
+    setApprovingRequest(null);
+    setCreateStudioError('');
+  }
+
   if (loading) {
     return (
       <main className="max-w-md mx-auto min-h-screen px-4 py-16 text-center text-sm text-navy/50">
@@ -705,6 +1013,27 @@ export default function AdminPage() {
   const pendingApprovalsCount = approvals.filter((a) => a.status === 'pending').length;
   const displayedUsers = searchedUsers !== null ? searchedUsers : recentUsers;
 
+  const sortedStudioRequests = [...studioRequests].sort((a, b) => {
+    const orderA = REQUEST_STATUS_META[a.status || 'pending']?.order ?? 9;
+    const orderB = REQUEST_STATUS_META[b.status || 'pending']?.order ?? 9;
+    if (orderA !== orderB) return orderA - orderB;
+    return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
+  });
+
+  const pendingRequestsCount = studioRequests.filter(
+    (r) => (r.status || 'pending') === 'pending'
+  ).length;
+  const approvedRequestsCount = studioRequests.filter(
+    (r) => r.status === 'approved'
+  ).length;
+  const rejectedRequestsCount = studioRequests.filter(
+    (r) => r.status === 'rejected'
+  ).length;
+
+  const filteredStudioRequests = sortedStudioRequests.filter(
+    (r) => (r.status || 'pending') === requestStatusFilter
+  );
+
   const filteredStudios = studios.filter((s) =>
     matchesSearchTokens(studioQuery, [
       s.name,
@@ -715,7 +1044,7 @@ export default function AdminPage() {
   );
 
   return (
-    <main className="max-w-md mx-auto min-h-screen px-4 pt-6 pb-16">
+    <main className="max-w-md md:max-w-3xl mx-auto min-h-screen px-4 pt-6 pb-16">
       {/* Header */}
       <header className="mb-5">
         <div className="flex items-center justify-between gap-2 mb-3">
@@ -803,35 +1132,54 @@ export default function AdminPage() {
       </div>
 
       {/* Selector de Pestaña */}
-      <div className="grid grid-cols-4 rounded-xl bg-white p-1 border border-navy/10 mb-4 gap-1">
+      <div className="flex items-center gap-1 overflow-x-auto rounded-xl bg-white p-1 border border-navy/10 mb-4">
         <button
           onClick={() => setTab('reviews')}
-          className={`py-2 rounded-lg text-[11px] font-semibold transition ${
-            tab === 'reviews' ? 'bg-navy text-cream' : 'text-navy/60'
+          className={`flex-1 shrink-0 whitespace-nowrap px-2.5 py-2 rounded-lg text-[11px] font-semibold transition ${
+            tab === 'reviews' ? 'bg-navy text-cream' : 'text-navy/60 hover:text-navy'
           }`}
         >
           Reseñas
         </button>
         <button
           onClick={() => setTab('studios')}
-          className={`py-2 rounded-lg text-[11px] font-semibold transition ${
-            tab === 'studios' ? 'bg-navy text-cream' : 'text-navy/60'
+          className={`flex-1 shrink-0 whitespace-nowrap px-2.5 py-2 rounded-lg text-[11px] font-semibold transition ${
+            tab === 'studios' ? 'bg-navy text-cream' : 'text-navy/60 hover:text-navy'
           }`}
         >
           Estudios
         </button>
         <button
+          onClick={() => setTab('requests')}
+          className={`flex-1 shrink-0 whitespace-nowrap px-2.5 py-2 rounded-lg text-[11px] font-semibold transition inline-flex items-center justify-center gap-1.5 ${
+            tab === 'requests' ? 'bg-navy text-cream' : 'text-navy/60 hover:text-navy'
+          }`}
+        >
+          <span>Solicitudes</span>
+          {pendingRequestsCount > 0 && (
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none ${
+                tab === 'requests'
+                  ? 'bg-coral text-white'
+                  : 'bg-coral/15 text-coral'
+              }`}
+            >
+              {pendingRequestsCount}
+            </span>
+          )}
+        </button>
+        <button
           onClick={() => setTab('users')}
-          className={`py-2 rounded-lg text-[11px] font-semibold transition ${
-            tab === 'users' ? 'bg-navy text-cream' : 'text-navy/60'
+          className={`flex-1 shrink-0 whitespace-nowrap px-2.5 py-2 rounded-lg text-[11px] font-semibold transition ${
+            tab === 'users' ? 'bg-navy text-cream' : 'text-navy/60 hover:text-navy'
           }`}
         >
           Roles/Emb
         </button>
         <button
           onClick={() => setTab('approvals')}
-          className={`py-2 rounded-lg text-[11px] font-semibold transition relative ${
-            tab === 'approvals' ? 'bg-navy text-cream' : 'text-navy/60'
+          className={`flex-1 shrink-0 whitespace-nowrap px-2.5 py-2 rounded-lg text-[11px] font-semibold transition relative ${
+            tab === 'approvals' ? 'bg-navy text-cream' : 'text-navy/60 hover:text-navy'
           }`}
         >
           Bitácora {pendingApprovalsCount > 0 ? `(${pendingApprovalsCount})` : ''}
@@ -1431,6 +1779,314 @@ export default function AdminPage() {
                 </span>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* PESTAÑA: SOLICITUDES DE ESTUDIOS */}
+      {tab === 'requests' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Inbox className="w-4 h-4 text-coral" />
+              <h2 className="text-xs font-bold uppercase tracking-wider text-navy/70">
+                Solicitudes de estudios
+              </h2>
+              {pendingRequestsCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-coral/15 text-coral text-[10px] font-bold">
+                  {pendingRequestsCount} pendiente{pendingRequestsCount === 1 ? '' : 's'}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1 bg-white rounded-xl p-1 border border-navy/10">
+              {[
+                { id: 'pending', label: 'Pendientes', count: pendingRequestsCount },
+                { id: 'approved', label: 'Aprobados', count: approvedRequestsCount },
+                { id: 'rejected', label: 'Descartados', count: rejectedRequestsCount },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setRequestStatusFilter(opt.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                    requestStatusFilter === opt.id
+                      ? 'bg-navy text-cream'
+                      : 'text-navy/60 hover:bg-cream'
+                  }`}
+                >
+                  {opt.label} ({opt.count})
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filteredStudioRequests.length === 0 ? (
+            <div className="bg-white rounded-2xl p-8 text-center border border-navy/5 space-y-1">
+              <p className="text-xs font-semibold text-navy/70">
+                No hay solicitudes en esta categoría.
+              </p>
+              <p className="text-[11px] text-navy/50">
+                Cuando alguien sugiera un estudio desde Explorar aparecerá aquí.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredStudioRequests.map((req) => {
+                const statusKey = req.status || 'pending';
+                const statusMeta =
+                  REQUEST_STATUS_META[statusKey] || REQUEST_STATUS_META.pending;
+                const parsedLink = resolveStudioRequestLink(req.instagram_or_link);
+                const isPending = statusKey === 'pending';
+
+                return (
+                  <div
+                    key={req.id}
+                    className="bg-white rounded-2xl p-4 border border-navy/5 shadow-sm space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm font-semibold text-navy leading-snug">
+                            {req.studio_name}
+                          </h3>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${statusMeta.badgeClass}`}
+                          >
+                            {statusMeta.label}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-navy/60">
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="w-3 h-3 text-coral shrink-0" />
+                            {req.zone || 'Sin zona'}
+                          </span>
+                          {req.created_at && (
+                            <span>{formatRequestDate(req.created_at)}</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {parsedLink && (
+                      <div className="pt-0.5">
+                        {parsedLink.href ? (
+                          <a
+                            href={parsedLink.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-coral hover:underline break-all"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                            <span>{parsedLink.label}</span>
+                          </a>
+                        ) : (
+                          <span className="text-xs text-navy/65 break-all">
+                            {parsedLink.label}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {isPending && canWrite && (
+                      <div className="flex flex-wrap gap-2 pt-2 border-t border-navy/5">
+                        <button
+                          type="button"
+                          onClick={() => openApproveStudioModal(req)}
+                          disabled={processingRequestId === req.id}
+                          className="flex-1 min-w-[160px] inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-navy text-cream text-xs font-semibold hover:opacity-95 transition disabled:opacity-50"
+                        >
+                          <PlusCircle className="w-3.5 h-3.5" />
+                          Dar de alta estudio
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRejectStudioRequest(req)}
+                          disabled={processingRequestId === req.id}
+                          className="inline-flex items-center justify-center gap-1.5 py-2 px-3.5 rounded-xl bg-coral/15 text-coral text-xs font-semibold hover:bg-coral/20 transition disabled:opacity-50"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          {processingRequestId === req.id ? 'Descartando...' : 'Descartar'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* MODAL: DAR DE ALTA ESTUDIO DESDE SOLICITUD */}
+      {approvingRequest && (
+        <div
+          className="fixed inset-0 z-50 bg-navy/45 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          onClick={closeApproveStudioModal}
+        >
+          <div
+            className="bg-cream w-full sm:max-w-lg max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-xl border border-navy/10"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-coral">
+                  Alta desde solicitud
+                </p>
+                <h2
+                  className="text-2xl font-semibold text-navy leading-tight mt-0.5"
+                  style={{ fontFamily: 'var(--font-serif), serif' }}
+                >
+                  Dar de alta estudio
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={closeApproveStudioModal}
+                aria-label="Cerrar"
+                className="p-1.5 rounded-full bg-navy/5 text-navy hover:bg-navy/10 transition shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleApproveAndCreateStudio} className="space-y-3.5">
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-navy/55 mb-1">
+                  Nombre del estudio *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newStudioName}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setNewStudioName(val);
+                    if (!slugManuallyEdited) {
+                      setNewStudioSlug(slugifyStudioName(val));
+                    }
+                  }}
+                  placeholder="Ej. Síclo Polanco"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-navy/10 text-sm text-navy focus:outline-none focus:border-navy"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-navy/55 mb-1">
+                    Slug *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newStudioSlug}
+                    onChange={(e) => {
+                      setSlugManuallyEdited(true);
+                      setNewStudioSlug(e.target.value);
+                    }}
+                    placeholder="ej-siclo-polanco"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-navy/10 text-sm text-navy font-mono focus:outline-none focus:border-navy"
+                  />
+                  <p className="text-[10px] text-navy/45 mt-1">
+                    URL final: /studio/{slugifyStudioName(newStudioSlug) || '...'}
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-navy/55 mb-1">
+                    Zona / Colonia *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newStudioZone}
+                    onChange={(e) => setNewStudioZone(e.target.value)}
+                    placeholder="Ej. Roma Norte, Polanco..."
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-navy/10 text-sm text-navy focus:outline-none focus:border-navy"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-navy/55 mb-1">
+                  Dirección (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={newStudioAddress}
+                  onChange={(e) => setNewStudioAddress(e.target.value)}
+                  placeholder="Calle, número y colonia"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-navy/10 text-sm text-navy focus:outline-none focus:border-navy"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-navy/55 mb-1">
+                    Latitud (opcional)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={newStudioLat}
+                    onChange={(e) => setNewStudioLat(e.target.value)}
+                    placeholder="19.4326"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-navy/10 text-sm text-navy focus:outline-none focus:border-navy"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-navy/55 mb-1">
+                    Longitud (opcional)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={newStudioLng}
+                    onChange={(e) => setNewStudioLng(e.target.value)}
+                    placeholder="-99.1332"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-navy/10 text-sm text-navy focus:outline-none focus:border-navy"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-navy/55 mb-1">
+                  Instagram o sitio web (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={newStudioLink}
+                  onChange={(e) => setNewStudioLink(e.target.value)}
+                  placeholder="@estudio o https://..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-navy/10 text-sm text-navy focus:outline-none focus:border-navy"
+                />
+              </div>
+
+              {createStudioError && (
+                <p className="text-xs text-coral bg-coral/10 px-3 py-2 rounded-xl">
+                  {createStudioError}
+                </p>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={closeApproveStudioModal}
+                  disabled={creatingStudioFromRequest}
+                  className="px-4 py-2.5 rounded-xl bg-navy/5 text-navy text-xs font-semibold hover:bg-navy/10 transition disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingStudioFromRequest}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-navy text-cream text-xs font-semibold hover:opacity-95 transition disabled:opacity-50"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  {creatingStudioFromRequest ? 'Guardando...' : 'Crear estudio y aprobar'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
