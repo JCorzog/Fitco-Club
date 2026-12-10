@@ -26,3 +26,20 @@ yarn-error.log*
 .DS_Store
 *.pem
 *.key
+
+# Capacitor / Android / iOS temporary build & signing files
+.gradle/
+build/
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+android/.idea/
+DerivedData/
+ios/App/Pods/
+ios/App/build/
+ios/DerivedData/
+*.jks
+*.keystore
+*.p12
+*.mobileprovision

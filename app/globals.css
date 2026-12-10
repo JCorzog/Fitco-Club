@@ -12,3 +12,9 @@ body {
   color: #102132;
   -webkit-tap-highlight-color: transparent;
 }
+
+@media (max-width: 767px) {
+  body {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+}

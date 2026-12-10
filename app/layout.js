@@ -1,7 +1,15 @@
 import './globals.css';
 import DesktopNav from '../components/DesktopNav';
 import Footer from '../components/Footer';
+import NativeAppBridge from '../components/NativeAppBridge';
 import { OrzaLangProvider } from '../lib/i18n';
+
+export const viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: '#FAF8F5',
+};
 
 export const metadata = {
   metadataBase: new URL('https://www.orzaguide.com'),
@@ -58,6 +66,7 @@ export default function RootLayout({ children }) {
         style={{ fontFamily: 'var(--font-sans), sans-serif' }}
       >
         <OrzaLangProvider>
+          <NativeAppBridge />
           <DesktopNav />
           <div className="flex-1">{children}</div>
           <Footer />

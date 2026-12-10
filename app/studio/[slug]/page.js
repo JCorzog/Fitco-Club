@@ -7,6 +7,7 @@ import { supabase } from '../../../lib/supabase';
 import { useOrzaLang, UI_COPY } from '../../../lib/i18n';
 import { SITE_EMAILS } from '../../../lib/constants';
 import { readLocalStorageArray } from '../../../lib/security';
+import { getCurrentPositionSafe } from '../../../lib/native';
 import StudioLogo from '../../../components/StudioLogo';
 import LangToggle from '../../../components/LangToggle';
 import BottomNav from '../../../components/BottomNav';
@@ -543,41 +544,41 @@ export default function StudioDetail() {
       return;
     }
 
-    if (!navigator.geolocation) {
-      alert(studioCopy.alertCheckinGeoUnsupported);
-      return;
-    }
-
     setCheckingIn(true);
 
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        const distance = getDistanceInMeters(
-          position.coords.latitude,
-          position.coords.longitude,
-          studio.lat,
-          studio.lng
-        );
+    try {
+      const coords = await getCurrentPositionSafe({
+        enableHighAccuracy: true,
+        timeout: 10000,
+      });
 
-        if (distance > 200) {
-          setCheckingIn(false);
-          alert(
-            studioCopy.alertCheckinTooFar.replace(
-              '{distance}',
-              formatDistanceLabel(distance, studioCopy)
-            )
-          );
-          return;
-        }
+      const distance = getDistanceInMeters(
+        coords.lat,
+        coords.lng,
+        studio.lat,
+        studio.lng
+      );
 
-        await insertDailyCheckIn();
-      },
-      () => {
+      if (distance > 200) {
         setCheckingIn(false);
+        alert(
+          studioCopy.alertCheckinTooFar.replace(
+            '{distance}',
+            formatDistanceLabel(distance, studioCopy)
+          )
+        );
+        return;
+      }
+
+      await insertDailyCheckIn();
+    } catch (err) {
+      setCheckingIn(false);
+      if (err?.code === 'UNSUPPORTED') {
+        alert(studioCopy.alertCheckinGeoUnsupported);
+      } else {
         alert(studioCopy.alertCheckinGeoDenied);
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+      }
+    }
   }
 
   async function handleRedeemReward(tier) {

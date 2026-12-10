@@ -18,6 +18,7 @@ import {
 } from '../lib/monetization';
 import { useOrzaLang, UI_COPY } from '../lib/i18n';
 import { matchesSearchTokens, normalizeSearchText } from '../lib/search';
+import { getCurrentPositionSafe } from '../lib/native';
 import StudioLogo from '../components/StudioLogo';
 import OrzaBrandLink from '../components/OrzaBrandLink';
 import LangToggle from '../components/LangToggle';
@@ -243,7 +244,7 @@ export default function Home() {
     fetchDirectoryData();
   }, []);
 
-  const handleToggleNearby = () => {
+  const handleToggleNearby = async () => {
     setLocationError('');
 
     if (sortByNear) {
@@ -256,27 +257,26 @@ export default function Home() {
       return;
     }
 
-    if (!navigator.geolocation) {
-      setLocationError(t.geoUnsupported);
-      return;
-    }
-
     setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setUserLocation({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-        });
-        setSortByNear(true);
-        setLocating(false);
-      },
-      () => {
+    try {
+      const coords = await getCurrentPositionSafe({
+        enableHighAccuracy: true,
+        timeout: 10000,
+      });
+      setUserLocation({
+        lat: coords.lat,
+        lng: coords.lng,
+      });
+      setSortByNear(true);
+    } catch (err) {
+      if (err?.code === 'UNSUPPORTED') {
+        setLocationError(t.geoUnsupported);
+      } else {
         setLocationError(t.geoDenied);
-        setLocating(false);
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+      }
+    } finally {
+      setLocating(false);
+    }
   };
 
   const zones = [...new Set(studios.map((s) => s.zone).filter(Boolean))].sort();

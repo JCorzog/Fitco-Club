@@ -53,7 +53,10 @@ export default function DesktopNav() {
   ];
 
   return (
-    <header className="hidden md:block sticky top-0 z-40 bg-white/90 backdrop-blur border-b border-navy/10">
+    <header
+      className="hidden md:block sticky top-0 z-40 bg-white/90 backdrop-blur border-b border-navy/10"
+      style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+    >
       <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-6">
         <OrzaBrandLink variant="compact" />
 
