@@ -241,9 +241,6 @@ export default function VisitantesPage() {
           </p>
           <div className="pt-2 flex items-center justify-between text-[11px] text-cream/70 border-t border-cream/10">
             <span>Roma / Condesa · Polanco · Reforma / Juárez</span>
-            <span className="font-bold text-cream">
-              {curatedStudios.length}
-            </span>
           </div>
         </div>
       </header>

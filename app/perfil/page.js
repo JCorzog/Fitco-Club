@@ -981,10 +981,7 @@ export default function PerfilPage() {
                   Passport
                 </p>
                 <p className="text-xl font-bold mt-0.5">
-                  {passportCount}{' '}
-                  <span className="text-xs font-normal text-cream/55">
-                    / {totalRealStudios > 0 ? totalRealStudios : '—'}
-                  </span>
+                  {passportCount}
                 </p>
               </Link>
 

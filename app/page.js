@@ -21,6 +21,7 @@ import { matchesSearchTokens, normalizeSearchText } from '../lib/search';
 import StudioLogo from '../components/StudioLogo';
 import OrzaBrandLink from '../components/OrzaBrandLink';
 import LangToggle from '../components/LangToggle';
+import StudioRequestModal from '../components/StudioRequestModal';
 import BottomNav from '../components/BottomNav';
 import {
   Search,
@@ -112,9 +113,12 @@ export default function Home() {
   const [lastMinuteByStudioId, setLastMinuteByStudioId] = useState({});
   const [lastMinuteClaims, setLastMinuteClaims] = useState([]);
   const [allowDemoStudios, setAllowDemoStudios] = useState(false);
+  const [userId, setUserId] = useState(null);
   const [userPlan, setUserPlan] = useState(null); // { membership, membership_tier }
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [showRequestModal, setShowRequestModal] = useState(false);
+  const [requestInitialName, setRequestInitialName] = useState('');
 
   // Geolocalización y orden por cercanía
   const [userLocation, setUserLocation] = useState(null);
@@ -148,6 +152,7 @@ export default function Home() {
       ]);
 
       const session = sessionRes?.data?.session;
+      setUserId(session?.user?.id || null);
       let profile = null;
 
       if (session?.user) {
@@ -304,6 +309,11 @@ export default function Home() {
     );
   };
 
+  const openRequestModal = (prefillName = '') => {
+    setRequestInitialName(prefillName);
+    setShowRequestModal(true);
+  };
+
   const resetAll = () => {
     setSearch('');
     setZone('Todas');
@@ -442,9 +452,12 @@ export default function Home() {
             <span className="text-navy/40">· CDMX Drop-in →</span>
           </Link>
 
-          <span className="text-[11px] font-medium px-3 py-1.5 rounded-full bg-navy/5 text-navy whitespace-nowrap">
-            {filtered.length} {t.studiosCount}
-          </span>
+          {hasAnyFilter && filtered.length > 0 && (
+            <span className="text-[11px] font-medium px-3 py-1.5 rounded-full bg-navy/5 text-navy whitespace-nowrap">
+              {filtered.length}{' '}
+              {filtered.length === 1 ? t.resultSingular : t.resultPlural}
+            </span>
+          )}
         </div>
       </header>
 
@@ -629,16 +642,32 @@ export default function Home() {
       {loading ? (
         <p className="text-center text-sm text-navy/50 py-12">{t.loading}</p>
       ) : filtered.length === 0 ? (
-        <div className="text-center py-12">
-          <p className="text-sm text-navy/60 mb-3">{t.empty}</p>
-          <button
-            onClick={resetAll}
-            className="text-xs font-medium px-4 py-2 rounded-full bg-navy text-cream"
-          >
-            {t.clearFilters}
-          </button>
+        <div className="max-w-md mx-auto bg-white rounded-3xl p-6 sm:p-8 text-center border border-navy/10 shadow-sm space-y-4 my-6">
+          <div className="space-y-1.5">
+            <p className="text-sm font-semibold text-navy">{t.empty}</p>
+            <p className="text-xs text-navy/65 leading-relaxed">
+              {t.emptyRequestPrompt}
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => openRequestModal(search.trim())}
+              className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-coral text-white text-xs font-semibold hover:opacity-95 transition"
+            >
+              {t.requestStudioBtn}
+            </button>
+            <button
+              type="button"
+              onClick={resetAll}
+              className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-navy/5 text-navy text-xs font-semibold hover:bg-navy/10 transition"
+            >
+              {t.clearFilters}
+            </button>
+          </div>
         </div>
       ) : (
+        <>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
           {filtered.map((studio) => {
             const distanceLabel = formatDistance(studio.distanceKm);
@@ -859,6 +888,21 @@ export default function Home() {
             );
           })}
         </div>
+
+        {/* Banner discreto al final de la lista para sugerir estudio */}
+        <div className="mt-8 bg-white/85 rounded-2xl px-4 py-3.5 border border-navy/10 shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-2.5 text-center sm:text-left">
+          <p className="text-xs text-navy/70">
+            {t.missingFavoritePrefix}
+          </p>
+          <button
+            type="button"
+            onClick={() => openRequestModal('')}
+            className="text-xs font-semibold text-coral hover:underline underline-offset-2 shrink-0"
+          >
+            {t.missingFavoriteCta} →
+          </button>
+        </div>
+        </>
       )}
 
       {/* Modal de Filtros Avanzados (3 rayas) */}
@@ -982,12 +1026,20 @@ export default function Home() {
                 onClick={() => setShowFilters(false)}
                 className="flex-1 py-3 rounded-2xl text-xs font-semibold bg-navy text-cream"
               >
-                {t.seeStudios} ({filtered.length})
+                {hasAnyFilter ? `${t.seeStudios} (${filtered.length})` : t.seeStudios}
               </button>
             </div>
           </div>
         </div>
       )}
+
+      {/* Modal de Solicitar Estudio */}
+      <StudioRequestModal
+        isOpen={showRequestModal}
+        onClose={() => setShowRequestModal(false)}
+        initialStudioName={requestInitialName}
+        userId={userId}
+      />
 
       {/* Barra de Navegación Móvil (5 pestañas con Spot News al centro) */}
       <BottomNav />
