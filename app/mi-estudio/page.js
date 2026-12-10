@@ -28,6 +28,12 @@ import {
   normalizeVibesList,
 } from '../../lib/monetization';
 import {
+  PASSPORT_REWARD_MIN_CHECKINS,
+  PASSPORT_REWARD_MAX_CHECKINS,
+  PASSPORT_REWARD_DEFAULT_CHECKINS,
+  normalizeStudioRewardRequired,
+} from '../../lib/passportTiers';
+import {
   ArrowLeft,
   Building2,
   Gift,
@@ -146,6 +152,15 @@ export default function MyStudioPortalPage() {
   const [rewardDrafts, setRewardDrafts] = useState([]);
   const [newCheckins, setNewCheckins] = useState('10');
   const [newRewardTitle, setNewRewardTitle] = useState('');
+
+  // Cortesía en Passport (public.studios: reward_enabled, reward_checkins_required, reward_title)
+  const [rewardEnabledDraft, setRewardEnabledDraft] = useState(false);
+  const [rewardCheckinsRequiredDraft, setRewardCheckinsRequiredDraft] = useState(
+    String(PASSPORT_REWARD_DEFAULT_CHECKINS)
+  );
+  const [rewardTitleDraft, setRewardTitleDraft] = useState('');
+  const [savingPassportPerk, setSavingPassportPerk] = useState(false);
+  const [savedPassportPerk, setSavedPassportPerk] = useState(false);
 
   // Coaches (primary_studio_id = studio.id)
   const [coaches, setCoaches] = useState([]);
@@ -387,6 +402,12 @@ export default function MyStudioPortalPage() {
     setDropinCurrencyDraft(studio.dropin_currency || 'MXN');
     setDropinUrlDraft(studio.dropin_url || '');
     setDropinNotesDraft(studio.dropin_notes || '');
+
+    setRewardEnabledDraft(studio.reward_enabled === true);
+    setRewardCheckinsRequiredDraft(
+      String(normalizeStudioRewardRequired(studio.reward_checkins_required))
+    );
+    setRewardTitleDraft(studio.reward_title || '');
   }
 
   async function loadOwnerPortal() {
@@ -404,8 +425,7 @@ export default function MyStudioPortalPage() {
 
     setUserId(session.user.id);
 
-    const STUDIO_PORTAL_COLUMNS =
-      'id, name, slug, zone, is_demo, style_vibe, disciplines, classes, amenities, monthly_rewards, owner_id, plan_tier, plan_status, plan_expires_at, featured_until, dropin_price, dropin_currency, dropin_url, dropin_notes, image_url, logo_url, website_url, booking_window, cancellation_policy, equipment_required, equipment_details, pet_friendly, wellhub_tier, wellhub_rules, totalpass_tier, totalpass_rules, fitpass_accepted, fitpass_tier, fitpass_rules';
+    const STUDIO_PORTAL_COLUMNS = '*';
 
     const [profileRes, ownedStudiosRes] = await Promise.all([
       supabase
@@ -654,6 +674,62 @@ export default function MyStudioPortalPage() {
     );
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 2500);
+  }
+
+  async function handleSavePassportPerk(e) {
+    e.preventDefault();
+    if (!activeStudio || !userId) return;
+
+    const parsedCheckins = parseInt(rewardCheckinsRequiredDraft, 10);
+    if (
+      Number.isNaN(parsedCheckins) ||
+      parsedCheckins < PASSPORT_REWARD_MIN_CHECKINS ||
+      parsedCheckins > PASSPORT_REWARD_MAX_CHECKINS
+    ) {
+      alert(t.passportPerkInvalidCheckins);
+      return;
+    }
+
+    const cleanTitle = rewardTitleDraft.trim();
+    if (rewardEnabledDraft && !cleanTitle) {
+      alert(t.passportPerkMissingTitle);
+      return;
+    }
+
+    const perkPayload = {
+      reward_enabled: Boolean(rewardEnabledDraft),
+      reward_checkins_required: parsedCheckins,
+      reward_title: cleanTitle || null,
+    };
+
+    setSavingPassportPerk(true);
+    setSavedPassportPerk(false);
+
+    let updateQuery = supabase
+      .from('studios')
+      .update(perkPayload)
+      .eq('id', activeStudio.id);
+
+    if (!isAdminUser) {
+      updateQuery = updateQuery.eq('owner_id', userId);
+    }
+
+    const { error } = await updateQuery;
+    setSavingPassportPerk(false);
+
+    if (error) {
+      alert(t.passportPerkSaveError + error.message);
+      return;
+    }
+
+    setRewardCheckinsRequiredDraft(String(parsedCheckins));
+    setOwnedStudios((prev) =>
+      prev.map((s) =>
+        s.id === activeStudio.id ? { ...s, ...perkPayload } : s
+      )
+    );
+    setSavedPassportPerk(true);
+    setTimeout(() => setSavedPassportPerk(false), 2500);
   }
 
   async function handleAddCoach(e) {
@@ -2430,6 +2506,95 @@ export default function MyStudioPortalPage() {
               </div>
             </section>
           )}
+
+          {/* Configuración de Cortesía en Passport (public.studios: reward_enabled, reward_checkins_required, reward_title) */}
+          <form
+            onSubmit={handleSavePassportPerk}
+            className="bg-white rounded-2xl p-4 border border-navy/10 shadow-sm space-y-3.5"
+          >
+            <div>
+              <div className="flex items-center gap-1.5 text-navy">
+                <Gift className="w-4 h-4 text-coral shrink-0" />
+                <h2
+                  className="text-xl font-semibold leading-none"
+                  style={{ fontFamily: 'var(--font-serif), serif' }}
+                >
+                  {t.passportPerkTitle}
+                </h2>
+              </div>
+              <p className="text-xs text-navy/60 mt-1.5 leading-relaxed">
+                {t.passportPerkDesc}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 bg-cream/70 px-3.5 py-2.5 rounded-xl border border-navy/8">
+              <span className="text-xs font-semibold text-navy">
+                {t.passportPerkToggleLabel}
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={rewardEnabledDraft}
+                onClick={() => setRewardEnabledDraft((prev) => !prev)}
+                className={`w-11 h-6 rounded-full transition relative shrink-0 ${
+                  rewardEnabledDraft ? 'bg-coral' : 'bg-navy/20'
+                }`}
+              >
+                <span
+                  className={`block w-4 h-4 bg-white rounded-full absolute top-1 transition-all ${
+                    rewardEnabledDraft ? 'left-6' : 'left-1'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
+                  {t.passportPerkCheckinsLabel}
+                </label>
+                <input
+                  type="number"
+                  min={PASSPORT_REWARD_MIN_CHECKINS}
+                  max={PASSPORT_REWARD_MAX_CHECKINS}
+                  value={rewardCheckinsRequiredDraft}
+                  onChange={(e) => setRewardCheckinsRequiredDraft(e.target.value)}
+                  className="w-full h-11 px-3 rounded-xl bg-cream/60 border border-navy/10 text-xs font-semibold text-navy outline-none box-border"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-[10px] uppercase font-bold text-navy/50 mb-1">
+                  {t.passportPerkTitleLabel}
+                </label>
+                <input
+                  type="text"
+                  value={rewardTitleDraft}
+                  onChange={(e) => setRewardTitleDraft(e.target.value)}
+                  placeholder={t.passportPerkTitlePlaceholder}
+                  className="w-full h-11 px-3 rounded-xl bg-cream/60 border border-navy/10 text-xs text-navy outline-none box-border"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingPassportPerk}
+              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-navy text-cream text-xs font-semibold shadow-sm hover:opacity-95 transition disabled:opacity-50"
+            >
+              {savedPassportPerk ? (
+                <>
+                  <Check className="w-4 h-4 text-coral" />{' '}
+                  {t.passportPerkSavedBtn}
+                </>
+              ) : (
+                <>
+                  <Save className="w-4 h-4" />{' '}
+                  {savingPassportPerk ? t.saving : t.passportPerkSaveBtn}
+                </>
+              )}
+            </button>
+          </form>
 
           {/* Diseñador de Recompensas Mensuales por Check-in (monthly_rewards) */}
           <section className="bg-white rounded-2xl p-4 border border-navy/10 shadow-sm space-y-4">
