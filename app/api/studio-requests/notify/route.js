@@ -42,6 +42,8 @@ export async function POST(request) {
     const studioName = String(body?.studio_name || '').replace(/[\r\n]+/g, ' ').trim();
     const zone = String(body?.zone || '').replace(/[\r\n]+/g, ' ').trim();
     const instagramOrLink = String(body?.instagram_or_link || '').trim();
+    const contactEmail = String(body?.contact_email || '').replace(/[\r\n]+/g, '').trim();
+    const hasValidReplyEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail);
 
     if (!studioName) {
       return NextResponse.json({ ok: true, sent: false, reason: 'missing_studio_name' }, { status: 200 });
@@ -53,6 +55,21 @@ export async function POST(request) {
     }
 
     const adminUrl = 'https://orzaguide.com/admin';
+    const contactEmailRow = contactEmail
+      ? `
+            <tr>
+              <td style="padding:10px 0;font-size:12px;color:#52606D;">
+                Correo de contacto
+              </td>
+              <td style="padding:10px 0;font-size:14px;color:#102132;">
+                <a href="mailto:${escapeHtml(contactEmail)}" style="color:#E66C5A;text-decoration:underline;">${escapeHtml(contactEmail)}</a>
+              </td>
+            </tr>`
+      : '';
+    const linkBorderStyle = contactEmail
+      ? 'border-bottom:1px solid rgba(16,33,50,0.08);'
+      : '';
+
     const html = `
       <div style="background-color:#FAF8F5;padding:32px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#102132;">
         <div style="max-width:540px;margin:0 auto;background:#FFFFFF;border-radius:16px;border:1px solid rgba(16,33,50,0.08);padding:28px;">
@@ -80,13 +97,13 @@ export async function POST(request) {
               </td>
             </tr>
             <tr>
-              <td style="padding:10px 0;font-size:12px;color:#52606D;">
+              <td style="padding:10px 0;${linkBorderStyle}font-size:12px;color:#52606D;">
                 Instagram / Sitio
               </td>
-              <td style="padding:10px 0;font-size:14px;color:#102132;">
+              <td style="padding:10px 0;${linkBorderStyle}font-size:14px;color:#102132;">
                 ${buildLinkHtml(instagramOrLink)}
               </td>
-            </tr>
+            </tr>${contactEmailRow}
           </table>
           <a href="${adminUrl}" style="display:inline-block;background-color:#102132;color:#FAF8F5;text-decoration:none;font-size:13px;font-weight:600;padding:12px 20px;border-radius:999px;">
             Revisar en Panel Maestro
@@ -98,18 +115,23 @@ export async function POST(request) {
       </div>
     `.trim();
 
+    const resendPayload = {
+      from: `Orza Guide <${SITE_EMAILS.general}>`,
+      to: [SITE_EMAILS.studios],
+      subject: `Nueva solicitud de estudio: ${studioName}`,
+      html,
+    };
+    if (hasValidReplyEmail) {
+      resendPayload.reply_to = contactEmail;
+    }
+
     const resendResponse = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        from: `Orza Guide <${SITE_EMAILS.general}>`,
-        to: [SITE_EMAILS.studios],
-        subject: `Nueva solicitud de estudio: ${studioName}`,
-        html,
-      }),
+      body: JSON.stringify(resendPayload),
     });
 
     if (!resendResponse.ok) {

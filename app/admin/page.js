@@ -34,6 +34,7 @@ import {
   PlusCircle,
   ExternalLink,
   MapPin,
+  Mail,
   X,
 } from 'lucide-react';
 
@@ -1868,22 +1869,37 @@ export default function AdminPage() {
                       </div>
                     </div>
 
-                    {parsedLink && (
-                      <div className="pt-0.5">
-                        {parsedLink.href ? (
-                          <a
-                            href={parsedLink.href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 text-xs font-medium text-coral hover:underline break-all"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                            <span>{parsedLink.label}</span>
-                          </a>
-                        ) : (
-                          <span className="text-xs text-navy/65 break-all">
-                            {parsedLink.label}
-                          </span>
+                    {(parsedLink || req.contact_email) && (
+                      <div className="pt-0.5 flex flex-col gap-1.5">
+                        {parsedLink && (
+                          <div>
+                            {parsedLink.href ? (
+                              <a
+                                href={parsedLink.href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 text-xs font-medium text-coral hover:underline break-all"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                                <span>{parsedLink.label}</span>
+                              </a>
+                            ) : (
+                              <span className="text-xs text-navy/65 break-all">
+                                {parsedLink.label}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {req.contact_email && (
+                          <div>
+                            <a
+                              href={`mailto:${String(req.contact_email).trim()}`}
+                              className="inline-flex items-center gap-1.5 text-xs font-medium text-navy/75 hover:text-navy hover:underline break-all"
+                            >
+                              <Mail className="w-3.5 h-3.5 text-navy/50 shrink-0" />
+                              <span>{String(req.contact_email).trim()}</span>
+                            </a>
+                          </div>
                         )}
                       </div>
                     )}

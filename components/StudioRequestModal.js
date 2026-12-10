@@ -17,18 +17,34 @@ export default function StudioRequestModal({
   const [studioName, setStudioName] = useState('');
   const [zone, setZone] = useState('');
   const [instagramOrLink, setInstagramOrLink] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) return undefined;
+    let cancelled = false;
     setStudioName(String(initialStudioName || '').trim());
     setZone('');
     setInstagramOrLink('');
+    setContactEmail('');
     setErrorMsg('');
     setSubmitted(false);
     setSubmitting(false);
+
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!cancelled && data?.session?.user?.email) {
+          setContactEmail(data.session.user.email);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, initialStudioName]);
 
   useEffect(() => {
@@ -46,6 +62,7 @@ export default function StudioRequestModal({
     const cleanName = studioName.trim();
     const cleanZone = zone.trim();
     const cleanLink = instagramOrLink.trim();
+    const cleanEmail = contactEmail.trim();
 
     if (!cleanName || !cleanZone || submitting) return;
 
@@ -65,6 +82,7 @@ export default function StudioRequestModal({
         studio_name: cleanName,
         zone: cleanZone,
         instagram_or_link: cleanLink || null,
+        contact_email: cleanEmail || null,
       };
 
       const insertPayload = activeUserId
@@ -109,6 +127,7 @@ export default function StudioRequestModal({
           studio_name: cleanName,
           zone: cleanZone,
           instagram_or_link: cleanLink || null,
+          contact_email: cleanEmail || null,
         }),
       });
     } catch {
@@ -203,6 +222,19 @@ export default function StudioRequestModal({
                   value={instagramOrLink}
                   onChange={(e) => setInstagramOrLink(e.target.value)}
                   placeholder={t.requestLinkPlaceholder}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-navy/10 text-sm text-navy focus:outline-none focus:border-navy"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-navy/55 mb-1">
+                  {t.requestEmailLabel}
+                </label>
+                <input
+                  type="email"
+                  value={contactEmail}
+                  onChange={(e) => setContactEmail(e.target.value)}
+                  placeholder={t.requestEmailPlaceholder}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-navy/10 text-sm text-navy focus:outline-none focus:border-navy"
                 />
               </div>
