@@ -37,7 +37,7 @@ export default function LegalTerminosContent() {
       </div>
 
       <article className="bg-white rounded-2xl border border-navy/10 shadow-sm p-6 sm:p-8 space-y-7 text-sm text-navy/80 leading-relaxed">
-        <section className="space-y-2">
+        <section className="space-y-2.5">
           <h2
             className="text-xl sm:text-2xl font-semibold text-navy"
             style={{ fontFamily: 'var(--font-serif), serif' }}
@@ -48,6 +48,9 @@ export default function LegalTerminosContent() {
             <strong>Orza Guide</strong> ({t.s1AvailableAt}{' '}
             <span className="font-medium text-navy">orzaguide.com</span>){' '}
             {t.s1Body}
+          </p>
+          <p className="font-medium text-navy bg-cream/70 border border-navy/10 rounded-xl p-3.5">
+            {t.s1FreeNotice}
           </p>
         </section>
 

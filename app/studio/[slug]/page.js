@@ -61,6 +61,7 @@ import {
   Newspaper,
   Music,
   Users,
+  Flag,
 } from 'lucide-react';
 
 const REVIEW_VIBE_TAGS = [
@@ -208,7 +209,16 @@ export default function StudioDetail() {
   const [userMembershipTier, setUserMembershipTier] = useState(null);
 
   // Modal de registro / login para acciones de comunidad
-  const [authPrompt, setAuthPrompt] = useState(null); // null | 'passport' | 'review' | 'promo'
+  const [authPrompt, setAuthPrompt] = useState(null); // null | 'passport' | 'review' | 'promo' | 'report'
+
+  // Estado de reporte de reseñas (Apple 1.2 UGC)
+  const [reportingReview, setReportingReview] = useState(null);
+  const [reportReason, setReportReason] = useState('Spam');
+  const [reportDetails, setReportDetails] = useState('');
+  const [submittingReport, setSubmittingReport] = useState(false);
+  const [reportSubmitted, setReportSubmitted] = useState(false);
+  const [reportError, setReportError] = useState('');
+  const [reportedReviewIds, setReportedReviewIds] = useState({});
 
   // Estado de Passport (bitácora por fecha) y Top 4
   const [visitCount, setVisitCount] = useState(0);
@@ -845,6 +855,97 @@ export default function StudioDetail() {
       loadData();
     } else {
       alert(studioCopy.alertReviewError + error.message);
+    }
+  }
+
+  function handleOpenReportModal(rev) {
+    if (!rev) return;
+    if (!userId) {
+      setAuthPrompt('report');
+      return;
+    }
+    setReportingReview(rev);
+    setReportReason('Spam');
+    setReportDetails('');
+    setReportError('');
+    setReportSubmitted(false);
+    setSubmittingReport(false);
+  }
+
+  function handleCloseReportModal() {
+    if (submittingReport) return;
+    setReportingReview(null);
+    setReportError('');
+    setReportSubmitted(false);
+  }
+
+  async function handleSubmitReviewReport(e) {
+    e.preventDefault();
+    if (!reportingReview || !userId || submittingReport) return;
+
+    const cleanDetails = reportDetails.trim();
+    setSubmittingReport(true);
+    setReportError('');
+
+    try {
+      let activeUserId = userId;
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        activeUserId = sessionData?.session?.user?.id || userId;
+      } catch {
+        activeUserId = userId;
+      }
+
+      const payload = {
+        review_id: reportingReview.id,
+        reporter_id: activeUserId,
+        reason: reportReason,
+        details: cleanDetails || null,
+      };
+
+      // Sin .select() ni .single(): usuarios estándar solo tienen INSERT en review_reports por RLS
+      let { error } = await supabase.from('review_reports').insert(payload);
+
+      if (
+        error &&
+        (error.code === '42703' ||
+          error.code === 'PGRST204' ||
+          String(error.message || '').toLowerCase().includes('schema cache'))
+      ) {
+        const msg = String(error.message || '');
+        const fallbackPayload = { ...payload };
+        if (msg.includes('reporter_id')) {
+          delete fallbackPayload.reporter_id;
+          fallbackPayload.user_id = activeUserId;
+        }
+        if (msg.includes('details')) {
+          delete fallbackPayload.details;
+          if (cleanDetails) fallbackPayload.comment = cleanDetails;
+        }
+        const retryRes = await supabase
+          .from('review_reports')
+          .insert(fallbackPayload);
+        error = retryRes.error;
+      }
+
+      setSubmittingReport(false);
+
+      if (error) {
+        console.error('Error al reportar reseña:', error);
+        setReportError(studioCopy.reportErrorGeneric);
+        return;
+      }
+
+      setReportedReviewIds((prev) => ({ ...prev, [reportingReview.id]: true }));
+      setReportSubmitted(true);
+      setTimeout(() => {
+        setReportingReview(null);
+        setReportSubmitted(false);
+      }, 1600);
+    } catch (err) {
+      console.error('Error inesperado al reportar reseña:', err);
+      setSubmittingReport(false);
+      setReportError(studioCopy.reportErrorGeneric);
     }
   }
 
@@ -2468,6 +2569,24 @@ export default function StudioDetail() {
                     <p className="text-xs text-navy/80 leading-relaxed">
                       {rev.comment}
                     </p>
+
+                    <div className="flex items-center justify-end pt-1">
+                      {reportedReviewIds[rev.id] ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-navy/45">
+                          <Flag className="w-3 h-3 text-coral" />
+                          {studioCopy.reportedReviewBadge}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenReportModal(rev)}
+                          className="inline-flex items-center gap-1 text-[10px] font-medium text-navy/40 hover:text-coral transition"
+                        >
+                          <Flag className="w-3 h-3" />
+                          {studioCopy.reportReviewBtn}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -2507,6 +2626,8 @@ export default function StudioDetail() {
                 ? studioCopy.modalPassportTitle
                 : authPrompt === 'promo'
                 ? studioCopy.modalPromoTitle
+                : authPrompt === 'report'
+                ? studioCopy.modalReportTitle
                 : studioCopy.modalReviewTitle}
             </h2>
             <p className="text-xs text-navy/70 mt-2 leading-relaxed">
@@ -2514,6 +2635,8 @@ export default function StudioDetail() {
                 ? studioCopy.modalPassportDesc
                 : authPrompt === 'promo'
                 ? studioCopy.modalPromoDesc
+                : authPrompt === 'report'
+                ? studioCopy.modalReportDesc
                 : studioCopy.modalReviewDesc
               ).replace('{studio}', studio.name)}
             </p>
@@ -2532,6 +2655,134 @@ export default function StudioDetail() {
                 {studioCopy.modalKeepExploring}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal para reportar una reseña (Apple 1.2 UGC) */}
+      {reportingReview && (
+        <div
+          className="fixed inset-0 z-50 bg-navy/45 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          onClick={handleCloseReportModal}
+        >
+          <div
+            className="bg-cream w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-xl border border-navy/10"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-coral flex items-center gap-1">
+                  <Flag className="w-3 h-3" /> {studioCopy.reportModalEyebrow}
+                </p>
+                <h2
+                  className="text-2xl font-semibold text-navy leading-tight mt-0.5"
+                  style={{ fontFamily: 'var(--font-serif), serif' }}
+                >
+                  {studioCopy.reportModalTitle}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={handleCloseReportModal}
+                disabled={submittingReport}
+                className="p-1.5 rounded-full bg-navy/5 text-navy hover:bg-navy/10 transition shrink-0"
+                aria-label={studioCopy.closeAria}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {reportSubmitted ? (
+              <div className="bg-white rounded-2xl p-6 text-center border border-navy/10 space-y-2">
+                <div className="w-11 h-11 rounded-full bg-emerald-50 text-emerald-700 flex items-center justify-center mx-auto">
+                  <CheckCircle2 className="w-6 h-6" />
+                </div>
+                <p className="text-sm font-semibold text-navy">
+                  {studioCopy.reportSuccessTitle}
+                </p>
+                <p className="text-xs text-navy/60 leading-relaxed">
+                  {studioCopy.reportSuccessDesc}
+                </p>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmitReviewReport} className="space-y-4">
+                <p className="text-xs text-navy/65 leading-relaxed">
+                  {studioCopy.reportModalSubtitle}
+                </p>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-navy/55 mb-2">
+                    {studioCopy.reportReasonLabel}
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { value: 'Spam', label: studioCopy.reportReasonSpam },
+                      {
+                        value: 'Contenido ofensivo',
+                        label: studioCopy.reportReasonOffensive,
+                      },
+                      {
+                        value: 'Reseña falsa',
+                        label: studioCopy.reportReasonFake,
+                      },
+                      { value: 'Otro', label: studioCopy.reportReasonOther },
+                    ].map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setReportReason(opt.value)}
+                        className={`px-3 py-2 rounded-xl text-xs font-semibold border transition text-left ${
+                          reportReason === opt.value
+                            ? 'bg-navy text-cream border-navy'
+                            : 'bg-white text-navy/75 border-navy/10 hover:border-navy/30'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-navy/55 mb-1.5">
+                    {studioCopy.reportCommentsLabel}
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={reportDetails}
+                    onChange={(e) => setReportDetails(e.target.value)}
+                    placeholder={studioCopy.reportCommentsPlaceholder}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-navy/10 text-xs text-navy focus:outline-none focus:border-navy resize-none"
+                  />
+                </div>
+
+                {reportError && (
+                  <p className="text-xs text-coral bg-coral/10 px-3 py-2 rounded-xl">
+                    {reportError}
+                  </p>
+                )}
+
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleCloseReportModal}
+                    disabled={submittingReport}
+                    className="flex-1 py-2.5 px-4 rounded-xl bg-white border border-navy/15 text-navy text-xs font-semibold hover:bg-navy/5 transition disabled:opacity-50"
+                  >
+                    {studioCopy.reportCancelBtn}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submittingReport}
+                    className="flex-1 py-2.5 px-4 rounded-xl bg-coral text-white text-xs font-semibold hover:opacity-95 transition disabled:opacity-50"
+                  >
+                    {submittingReport
+                      ? studioCopy.reportSubmitting
+                      : studioCopy.reportSubmitBtn}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

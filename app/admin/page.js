@@ -35,6 +35,7 @@ import {
   ExternalLink,
   MapPin,
   Mail,
+  Flag,
   X,
 } from 'lucide-react';
 
@@ -57,6 +58,25 @@ const ACTION_LABELS = {
   CHANGE_STUDIO_PLAN: 'Cambio de plan B2B',
   APPROVE_STUDIO_REQUEST: 'Solicitud aprobada',
   REJECT_STUDIO_REQUEST: 'Solicitud descartada',
+  DISMISS_REVIEW_REPORT: 'Reporte descartado',
+};
+
+const REPORT_STATUS_META = {
+  pending: {
+    label: 'Pendiente',
+    badgeClass: 'bg-coral/15 text-coral',
+    order: 0,
+  },
+  resolved: {
+    label: 'Resuelto',
+    badgeClass: 'bg-emerald-50 text-emerald-700',
+    order: 1,
+  },
+  dismissed: {
+    label: 'Descartado',
+    badgeClass: 'bg-navy/10 text-navy/60',
+    order: 2,
+  },
 };
 
 const REQUEST_STATUS_META = {
@@ -205,7 +225,12 @@ export default function AdminPage() {
   const [creatingStudioFromRequest, setCreatingStudioFromRequest] = useState(false);
   const [createStudioError, setCreateStudioError] = useState('');
 
-  const [tab, setTab] = useState('reviews'); // 'reviews' | 'studios' | 'requests' | 'users' | 'approvals'
+  // Reportes de reseñas (public.review_reports — Apple 1.2 UGC)
+  const [reviewReports, setReviewReports] = useState([]);
+  const [reportStatusFilter, setReportStatusFilter] = useState('pending'); // 'pending' | 'resolved' | 'dismissed'
+  const [processingReportId, setProcessingReportId] = useState(null);
+
+  const [tab, setTab] = useState('reviews'); // 'reviews' | 'reports' | 'studios' | 'requests' | 'users' | 'approvals'
 
   const isAdmin1 = myRole === 'admin_1' || myRole === 'admin';
   const isAdmin2 = myRole === 'admin_2';
@@ -263,6 +288,7 @@ export default function AdminPage() {
       vouchersRes,
       logsRes,
       studioRequestsRes,
+      reviewReportsRes,
     ] = await Promise.all([
       supabase.from('profiles').select('id', { count: 'exact', head: true }),
       supabase
@@ -299,6 +325,10 @@ export default function AdminPage() {
         .from('studio_requests')
         .select('*')
         .order('created_at', { ascending: false }),
+      supabase
+        .from('review_reports')
+        .select('*, reviews(id, comment, author_name, rating, studio_rating, studio_id, studios(name, slug))')
+        .order('created_at', { ascending: false }),
     ]);
 
     setUsersCount(usersCountRes.count || 0);
@@ -308,6 +338,17 @@ export default function AdminPage() {
     if (vouchersRes.data) setVouchers(vouchersRes.data);
     if (logsRes.data) setAuditLogs(logsRes.data);
     if (studioRequestsRes?.data) setStudioRequests(studioRequestsRes.data);
+
+    if (reviewReportsRes?.data) {
+      setReviewReports(reviewReportsRes.data);
+    } else if (reviewReportsRes?.error) {
+      // Fallback si el join embebido no está configurado por FK en el esquema
+      const plainReportsRes = await supabase
+        .from('review_reports')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (plainReportsRes?.data) setReviewReports(plainReportsRes.data);
+    }
 
     if (studiosRes.data) {
       setStudios(studiosRes.data);
@@ -985,6 +1026,89 @@ export default function AdminPage() {
     setCreateStudioError('');
   }
 
+  async function handleDismissReviewReport(report) {
+    if (!canWrite || !report) return;
+    setProcessingReportId(report.id);
+
+    const { error } = await supabase
+      .from('review_reports')
+      .update({ status: 'dismissed' })
+      .eq('id', report.id);
+
+    setProcessingReportId(null);
+
+    if (error) {
+      alert('Error al descartar reporte: ' + error.message);
+      return;
+    }
+
+    setReviewReports((prev) =>
+      prev.map((item) =>
+        item.id === report.id ? { ...item, status: 'dismissed' } : item
+      )
+    );
+    await logAuditEventSafely(
+      'DISMISS_REVIEW_REPORT',
+      { report_id: report.id, review_id: report.review_id, status: report.status || 'pending' },
+      { report_id: report.id, review_id: report.review_id, status: 'dismissed' }
+    );
+    await refreshAuditLogs();
+  }
+
+  async function handleDeleteReportedReview(report) {
+    if (!isAdmin1 || !report) return;
+    const ok = window.confirm(
+      '¿Seguro que quieres eliminar esta reseña y marcar el reporte como resuelto?'
+    );
+    if (!ok) return;
+
+    setProcessingReportId(report.id);
+
+    // 1. Marcar el reporte como resolved primero (resiliente si FK es ON DELETE CASCADE)
+    const { error: updateError } = await supabase
+      .from('review_reports')
+      .update({ status: 'resolved' })
+      .eq('id', report.id);
+
+    if (updateError) {
+      setProcessingReportId(null);
+      alert('Error al actualizar el reporte: ' + updateError.message);
+      return;
+    }
+
+    // 2. Eliminar la reseña correspondiente en public.reviews (si aún existe)
+    if (report.review_id) {
+      const { error: deleteError } = await supabase
+        .from('reviews')
+        .delete()
+        .eq('id', report.review_id);
+
+      if (deleteError) {
+        setProcessingReportId(null);
+        alert('Error al eliminar la reseña: ' + deleteError.message);
+        return;
+      }
+
+      setReviews((prev) => prev.filter((r) => r.id !== report.review_id));
+      await logAuditEventSafely(
+        'DELETE_REVIEW',
+        { review_id: report.review_id, report_id: report.id, reason: report.reason },
+        { deleted: true, status: 'resolved' }
+      );
+    }
+
+    setProcessingReportId(null);
+    setReviewReports((prev) =>
+      prev.map((item) =>
+        item.id === report.id ||
+        (report.review_id && item.review_id === report.review_id)
+          ? { ...item, status: 'resolved', reviews: null }
+          : item
+      )
+    );
+    await refreshAuditLogs();
+  }
+
   if (loading) {
     return (
       <main className="max-w-md mx-auto min-h-screen px-4 py-16 text-center text-sm text-navy/50">
@@ -1033,6 +1157,32 @@ export default function AdminPage() {
 
   const filteredStudioRequests = sortedStudioRequests.filter(
     (r) => (r.status || 'pending') === requestStatusFilter
+  );
+
+  const reviewsById = reviews.reduce((acc, rev) => {
+    acc[rev.id] = rev;
+    return acc;
+  }, {});
+
+  const sortedReviewReports = [...reviewReports].sort((a, b) => {
+    const orderA = REPORT_STATUS_META[a.status || 'pending']?.order ?? 9;
+    const orderB = REPORT_STATUS_META[b.status || 'pending']?.order ?? 9;
+    if (orderA !== orderB) return orderA - orderB;
+    return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
+  });
+
+  const pendingReportsCount = reviewReports.filter(
+    (r) => (r.status || 'pending') === 'pending'
+  ).length;
+  const resolvedReportsCount = reviewReports.filter(
+    (r) => r.status === 'resolved'
+  ).length;
+  const dismissedReportsCount = reviewReports.filter(
+    (r) => r.status === 'dismissed'
+  ).length;
+
+  const filteredReviewReports = sortedReviewReports.filter(
+    (r) => (r.status || 'pending') === reportStatusFilter
   );
 
   const filteredStudios = studios.filter((s) =>
@@ -1141,6 +1291,25 @@ export default function AdminPage() {
           }`}
         >
           Reseñas
+        </button>
+        <button
+          onClick={() => setTab('reports')}
+          className={`flex-1 shrink-0 whitespace-nowrap px-2.5 py-2 rounded-lg text-[11px] font-semibold transition inline-flex items-center justify-center gap-1.5 ${
+            tab === 'reports' ? 'bg-navy text-cream' : 'text-navy/60 hover:text-navy'
+          }`}
+        >
+          <span>Reportes</span>
+          {pendingReportsCount > 0 && (
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none ${
+                tab === 'reports'
+                  ? 'bg-coral text-white'
+                  : 'bg-coral/15 text-coral'
+              }`}
+            >
+              {pendingReportsCount}
+            </span>
+          )}
         </button>
         <button
           onClick={() => setTab('studios')}
@@ -1781,6 +1950,152 @@ export default function AdminPage() {
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* PESTAÑA: REPORTES DE RESEÑAS (MODERACIÓN UGC) */}
+      {tab === 'reports' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Flag className="w-4 h-4 text-coral" />
+              <h2 className="text-xs font-bold uppercase tracking-wider text-navy/70">
+                Reportes de reseñas
+              </h2>
+              {pendingReportsCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-coral/15 text-coral text-[10px] font-bold">
+                  {pendingReportsCount} pendiente{pendingReportsCount === 1 ? '' : 's'}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1 bg-white rounded-xl p-1 border border-navy/10">
+              {[
+                { id: 'pending', label: 'Pendientes', count: pendingReportsCount },
+                { id: 'resolved', label: 'Resueltos', count: resolvedReportsCount },
+                { id: 'dismissed', label: 'Descartados', count: dismissedReportsCount },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setReportStatusFilter(opt.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                    reportStatusFilter === opt.id
+                      ? 'bg-navy text-cream'
+                      : 'text-navy/60 hover:bg-cream'
+                  }`}
+                >
+                  {opt.label} ({opt.count})
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filteredReviewReports.length === 0 ? (
+            <div className="bg-white rounded-2xl p-8 text-center border border-navy/5 space-y-1">
+              <p className="text-xs font-semibold text-navy/70">
+                No hay reportes en esta categoría.
+              </p>
+              <p className="text-[11px] text-navy/50">
+                Los reportes de reseñas enviados por la comunidad aparecerán aquí.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredReviewReports.map((report) => {
+                const statusKey = report.status || 'pending';
+                const statusMeta =
+                  REPORT_STATUS_META[statusKey] || REPORT_STATUS_META.pending;
+                const linkedReview =
+                  report.reviews || (report.review_id ? reviewsById[report.review_id] : null);
+                const reportNotes = report.details || report.comment || '';
+                const isPending = statusKey === 'pending';
+
+                return (
+                  <div
+                    key={report.id}
+                    className="bg-white rounded-2xl p-4 border border-navy/5 shadow-sm space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-bold text-navy">
+                            Motivo: {report.reason || 'Sin especificar'}
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${statusMeta.badgeClass}`}
+                          >
+                            {statusMeta.label}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-navy/55">
+                          {linkedReview?.studios?.name
+                            ? `${linkedReview.studios.name} · `
+                            : ''}
+                          {report.created_at ? formatRequestDate(report.created_at) : ''}
+                        </p>
+                      </div>
+                    </div>
+
+                    {linkedReview ? (
+                      <div className="rounded-xl bg-cream/70 border border-navy/10 p-3 space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-semibold text-navy">
+                            {linkedReview.author_name || 'Miembro'}
+                          </span>
+                          <span className="inline-flex items-center gap-0.5 font-bold text-navy">
+                            <Star className="w-3 h-3 fill-coral text-coral" />
+                            {linkedReview.studio_rating ?? linkedReview.rating ?? '—'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-navy/80 leading-relaxed">
+                          “{linkedReview.comment}”
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] italic text-navy/45 bg-cream/50 px-3 py-2 rounded-xl">
+                        La reseña asociada ya fue eliminada.
+                      </p>
+                    )}
+
+                    {reportNotes && (
+                      <p className="text-xs text-navy/70">
+                        <strong className="text-navy/80">Comentario del reporte:</strong>{' '}
+                        {reportNotes}
+                      </p>
+                    )}
+
+                    {isPending && canWrite && (
+                      <div className="flex flex-wrap gap-2 pt-2 border-t border-navy/5">
+                        <button
+                          type="button"
+                          onClick={() => handleDismissReviewReport(report)}
+                          disabled={processingReportId === report.id}
+                          className="flex-1 min-w-[140px] inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-navy/5 text-navy text-xs font-semibold hover:bg-navy/10 transition disabled:opacity-50"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          Descartar reporte
+                        </button>
+                        {isAdmin1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteReportedReview(report)}
+                            disabled={processingReportId === report.id}
+                            className="flex-1 min-w-[140px] inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-coral text-white text-xs font-semibold hover:opacity-95 transition disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            {processingReportId === report.id
+                              ? 'Procesando...'
+                              : 'Eliminar reseña'}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

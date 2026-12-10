@@ -100,6 +100,14 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
+                <Link
+                  href="/soporte"
+                  className="hover:text-coral transition"
+                >
+                  {t.supportLink}
+                </Link>
+              </li>
+              <li>
                 <a
                   href={`mailto:${SITE_EMAILS.general}`}
                   className="hover:text-coral transition break-all"

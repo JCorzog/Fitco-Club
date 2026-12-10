@@ -115,7 +115,7 @@ export default function LegalPrivacidadContent() {
           </p>
         </section>
 
-        <section className="space-y-2">
+        <section className="space-y-2.5">
           <h2
             className="text-xl sm:text-2xl font-semibold text-navy"
             style={{ fontFamily: 'var(--font-serif), serif' }}
@@ -123,8 +123,25 @@ export default function LegalPrivacidadContent() {
             {t.s5Title}
           </h2>
           <p>{t.s5Body1}</p>
+          <p className="bg-cream/70 border border-navy/10 rounded-xl p-3.5 text-navy">
+            {t.s5SelfServiceBeforeLink}{' '}
+            <Link
+              href="/perfil"
+              className="font-semibold text-coral hover:underline"
+            >
+              {t.s5SelfServiceLinkLabel}
+            </Link>
+            {t.s5SelfServiceAfterLink}
+          </p>
           <p>
             {t.s5Body2BeforeEmail}{' '}
+            <a
+              href={`mailto:${SITE_EMAILS.general}`}
+              className="font-semibold text-coral hover:underline"
+            >
+              {SITE_EMAILS.general}
+            </a>{' '}
+            {t.s5Or}{' '}
             <a
               href={`mailto:${SITE_EMAILS.privacy}`}
               className="font-semibold text-coral hover:underline"

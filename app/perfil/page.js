@@ -19,6 +19,7 @@ import {
   shareOrDownloadStoryBlob,
 } from '../../lib/storyCard';
 import { useOrzaLang, UI_COPY } from '../../lib/i18n';
+import { SITE_EMAILS } from '../../lib/constants';
 import OrzaBrandLink from '../../components/OrzaBrandLink';
 import LangToggle from '../../components/LangToggle';
 import BottomNav from '../../components/BottomNav';
@@ -45,6 +46,9 @@ import {
   Clock,
   Zap,
   Newspaper,
+  Trash2,
+  AlertTriangle,
+  X,
 } from 'lucide-react';
 
 const MEMBERSHIPS = ['Wellhub', 'TotalPass', 'Fitpass', 'Directo / Varias'];
@@ -118,6 +122,12 @@ export default function PerfilPage() {
   const [demoStudios, setDemoStudios] = useState([]);
   const [selectedDemoStudio, setSelectedDemoStudio] = useState('');
   const [simulatingCheckin, setSimulatingCheckin] = useState(false);
+
+  // Estado para eliminación de cuenta (Apple 5.1.1(v) / Google Play)
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteConfirmInput, setDeleteConfirmInput] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteAccountError, setDeleteAccountError] = useState('');
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -529,6 +539,78 @@ export default function PerfilPage() {
     setVouchers([]);
   }
 
+  function openDeleteAccountModal() {
+    setDeleteConfirmInput('');
+    setDeleteAccountError('');
+    setDeletingAccount(false);
+    setShowDeleteModal(true);
+  }
+
+  function closeDeleteAccountModal() {
+    if (deletingAccount) return;
+    setShowDeleteModal(false);
+    setDeleteConfirmInput('');
+    setDeleteAccountError('');
+  }
+
+  async function handleConfirmDeleteAccount(e) {
+    e.preventDefault();
+    if (!user || deletingAccount) return;
+
+    const expectedWord = profileCopy.deleteAccountConfirmWord || 'ELIMINAR';
+    if (deleteConfirmInput.trim().toUpperCase() !== expectedWord) return;
+
+    setDeletingAccount(true);
+    setDeleteAccountError('');
+
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session?.access_token) {
+        setDeletingAccount(false);
+        setDeleteAccountError(
+          profileCopy.deleteAccountError.replace('{email}', SITE_EMAILS.general)
+        );
+        return;
+      }
+
+      const res = await fetch('/api/account/delete', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      if (!res.ok) {
+        setDeletingAccount(false);
+        setDeleteAccountError(
+          profileCopy.deleteAccountError.replace('{email}', SITE_EMAILS.general)
+        );
+        return;
+      }
+
+      try {
+        localStorage.removeItem('fitco_top4');
+        localStorage.removeItem('fitco_passport');
+      } catch {
+        // Ignorar si localStorage no está disponible
+      }
+
+      await supabase.auth.signOut();
+      setShowDeleteModal(false);
+      setUser(null);
+      router.replace('/');
+    } catch {
+      setDeletingAccount(false);
+      setDeleteAccountError(
+        profileCopy.deleteAccountError.replace('{email}', SITE_EMAILS.general)
+      );
+    }
+  }
+
   function handleCopyCode(code) {
     if (!code) return;
     navigator.clipboard.writeText(code);
@@ -818,6 +900,18 @@ export default function PerfilPage() {
               </button>
             )}
           </form>
+
+          <div className="mt-5 pt-4 border-t border-navy/10 text-center space-y-1.5">
+            <Link
+              href="/"
+              className="w-full inline-flex items-center justify-center py-2.5 px-4 rounded-xl bg-cream/70 border border-navy/15 text-navy text-xs font-semibold hover:bg-navy/5 transition"
+            >
+              {profileCopy.continueWithoutAccount}
+            </Link>
+            <p className="text-[11px] text-navy/50">
+              {profileCopy.continueWithoutAccountSub}
+            </p>
+          </div>
         </div>
       ) : (
         <div className="lg:grid lg:grid-cols-12 lg:gap-8 lg:items-start">
@@ -1425,6 +1519,137 @@ export default function PerfilPage() {
               )}
             </button>
           </form>
+
+          {/* Sección discreta: Eliminar cuenta (Apple 5.1.1(v) / Google Play) */}
+          <section className="bg-white rounded-2xl p-4 border border-coral/20 shadow-sm space-y-2.5 mb-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-navy/70">
+                  {profileCopy.deleteAccountSectionTitle}
+                </h3>
+                <p className="text-[11px] text-navy/55 leading-relaxed">
+                  {profileCopy.deleteAccountSectionDesc}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={openDeleteAccountModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-coral/35 text-coral text-xs font-semibold hover:bg-coral/5 transition"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              {profileCopy.deleteAccountOpenBtn}
+            </button>
+          </section>
+          </div>
+        </div>
+      )}
+
+      {/* Enlaces discretos legales y soporte */}
+      <nav
+        aria-label="Legal"
+        className="mt-8 pt-4 border-t border-navy/10 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[11px] text-navy/55"
+      >
+        <Link href="/privacidad" className="hover:text-coral transition">
+          {profileCopy.legalLinkPrivacy}
+        </Link>
+        <span aria-hidden="true" className="text-navy/25">
+          ·
+        </span>
+        <Link href="/terminos" className="hover:text-coral transition">
+          {profileCopy.legalLinkTerms}
+        </Link>
+        <span aria-hidden="true" className="text-navy/25">
+          ·
+        </span>
+        <Link href="/soporte" className="hover:text-coral transition">
+          {profileCopy.legalLinkSupport}
+        </Link>
+      </nav>
+
+      {/* Modal de doble confirmación para eliminar cuenta */}
+      {showDeleteModal && (
+        <div
+          className="fixed inset-0 z-50 bg-navy/50 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          onClick={closeDeleteAccountModal}
+        >
+          <div
+            className="bg-cream w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-xl border border-navy/10 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-coral flex items-center gap-1">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  {profileCopy.deleteAccountModalEyebrow}
+                </p>
+                <h2
+                  className="text-2xl font-semibold text-navy leading-tight"
+                  style={{ fontFamily: 'var(--font-serif), serif' }}
+                >
+                  {profileCopy.deleteAccountModalTitle}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={closeDeleteAccountModal}
+                disabled={deletingAccount}
+                className="p-1.5 rounded-full bg-navy/5 text-navy hover:bg-navy/10 transition shrink-0"
+                aria-label={profileCopy.deleteAccountCancelBtn}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-navy/75 leading-relaxed bg-white rounded-xl p-3.5 border border-coral/20">
+              {profileCopy.deleteAccountModalWarning}
+            </p>
+
+            <form onSubmit={handleConfirmDeleteAccount} className="space-y-3.5">
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-navy/60 mb-1.5">
+                  {profileCopy.deleteAccountConfirmLabel}
+                </label>
+                <input
+                  type="text"
+                  autoComplete="off"
+                  value={deleteConfirmInput}
+                  onChange={(e) => setDeleteConfirmInput(e.target.value)}
+                  placeholder={profileCopy.deleteAccountConfirmPlaceholder}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-navy/15 text-sm text-navy font-semibold tracking-wider uppercase focus:outline-none focus:border-coral"
+                />
+              </div>
+
+              {deleteAccountError && (
+                <p className="text-xs text-coral bg-coral/10 px-3 py-2 rounded-xl">
+                  {deleteAccountError}
+                </p>
+              )}
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={closeDeleteAccountModal}
+                  disabled={deletingAccount}
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-white border border-navy/15 text-navy text-xs font-semibold hover:bg-navy/5 transition disabled:opacity-50"
+                >
+                  {profileCopy.deleteAccountCancelBtn}
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    deletingAccount ||
+                    deleteConfirmInput.trim().toUpperCase() !==
+                      (profileCopy.deleteAccountConfirmWord || 'ELIMINAR')
+                  }
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-coral text-white text-xs font-semibold hover:opacity-95 transition disabled:opacity-40"
+                >
+                  {deletingAccount
+                    ? profileCopy.deleteAccountDeleting
+                    : profileCopy.deleteAccountConfirmBtn}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
