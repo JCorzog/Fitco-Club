@@ -52,31 +52,68 @@ export default function StudioRequestModal({
     setSubmitting(true);
     setErrorMsg('');
 
-    const { error } = await supabase.from('studio_requests').insert({
-      studio_name: cleanName,
-      zone: cleanZone,
-      instagram_or_link: cleanLink || null,
-      user_id: userId || null,
-    });
+    try {
+      let activeUserId = userId || null;
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        activeUserId = sessionData?.session?.user?.id || null;
+      } catch {
+        activeUserId = userId || null;
+      }
 
-    setSubmitting(false);
+      const basePayload = {
+        studio_name: cleanName,
+        zone: cleanZone,
+        instagram_or_link: cleanLink || null,
+      };
 
-    if (error) {
+      const insertPayload = activeUserId
+        ? { ...basePayload, user_id: activeUserId }
+        : basePayload;
+
+      // IMPORTANTE: No encadenar .select() ni .single() porque usuarios anónimos/no-admin
+      // solo tienen permiso de INSERT por RLS (no de SELECT).
+      let { error } = await supabase
+        .from('studio_requests')
+        .insert(insertPayload);
+
+      if (error && activeUserId) {
+        const retryRes = await supabase
+          .from('studio_requests')
+          .insert(basePayload);
+        error = retryRes.error;
+      }
+
+      setSubmitting(false);
+
+      if (error) {
+        console.error('Error al insertar en studio_requests:', error);
+        setErrorMsg(t.requestErrorGeneric);
+        return;
+      }
+
+      setSubmitted(true);
+    } catch (err) {
+      console.error('Error inesperado al enviar solicitud de estudio:', err);
+      setSubmitting(false);
       setErrorMsg(t.requestErrorGeneric);
       return;
     }
 
-    fetch('/api/studio-requests/notify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        studio_name: cleanName,
-        zone: cleanZone,
-        instagram_or_link: cleanLink || null,
-      }),
-    }).catch(() => {});
-
-    setSubmitted(true);
+    // Notificación por correo en try/catch independiente: aunque falle, la solicitud ya quedó confirmada.
+    try {
+      await fetch('/api/studio-requests/notify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          studio_name: cleanName,
+          zone: cleanZone,
+          instagram_or_link: cleanLink || null,
+        }),
+      });
+    } catch {
+      // Silencioso para no afectar la experiencia del usuario
+    }
   }
 
   return (
