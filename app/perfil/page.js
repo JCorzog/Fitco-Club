@@ -20,6 +20,10 @@ import {
 } from '../../lib/storyCard';
 import { useOrzaLang, UI_COPY } from '../../lib/i18n';
 import { SITE_EMAILS } from '../../lib/constants';
+import {
+  sanitizeInternalRedirectPath,
+  readLocalStorageArray,
+} from '../../lib/security';
 import OrzaBrandLink from '../../components/OrzaBrandLink';
 import LangToggle from '../../components/LangToggle';
 import BottomNav from '../../components/BottomNav';
@@ -131,8 +135,10 @@ export default function PerfilPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const next = params.get('next') || params.get('redirect');
-    if (next && next.startsWith('/') && !next.startsWith('//')) {
+    const next = sanitizeInternalRedirectPath(
+      params.get('next') || params.get('redirect')
+    );
+    if (next) {
       setRedirectTo(next);
     }
   }, []);
@@ -142,7 +148,7 @@ export default function PerfilPage() {
 
     const sessionRes = await supabase.auth.getSession();
     const session = sessionRes?.data?.session;
-    const localTop4 = JSON.parse(localStorage.getItem('fitco_top4') || '[]');
+    const localTop4 = readLocalStorageArray('fitco_top4');
     setTop4Count(localTop4.length);
 
     if (session?.user) {
@@ -211,12 +217,10 @@ export default function PerfilPage() {
 
       if (isStudioAccount) {
         const params = new URLSearchParams(window.location.search);
-        const requestedNext = params.get('next') || params.get('redirect');
-        if (
-          requestedNext &&
-          requestedNext.startsWith('/') &&
-          !requestedNext.startsWith('//')
-        ) {
+        const requestedNext = sanitizeInternalRedirectPath(
+          params.get('next') || params.get('redirect')
+        );
+        if (requestedNext) {
           router.replace(requestedNext);
           return;
         }
@@ -526,6 +530,12 @@ export default function PerfilPage() {
 
   async function handleSignOut() {
     await supabase.auth.signOut();
+    try {
+      localStorage.removeItem('fitco_top4');
+      localStorage.removeItem('fitco_passport');
+    } catch {
+      // Ignorar si localStorage no está disponible
+    }
     setUser(null);
     setRole('user');
     setOwnedStudiosCount(0);

@@ -1,6 +1,14 @@
 import { NextResponse } from 'next/server';
 import { SITE_EMAILS } from '../../../../lib/constants';
 import { normalizeExternalUrl, normalizeInstagramHandle } from '../../../../lib/monetization';
+import {
+  isAllowedRequestOrigin,
+  getClientIp,
+  checkRateLimit,
+} from '../../../../lib/security';
+
+const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' };
+const MAX_BODY_BYTES = 4096;
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -38,20 +46,84 @@ function buildLinkHtml(rawLink) {
 
 export async function POST(request) {
   try {
-    const body = await request.json().catch(() => ({}));
-    const studioName = String(body?.studio_name || '').replace(/[\r\n]+/g, ' ').trim();
-    const zone = String(body?.zone || '').replace(/[\r\n]+/g, ' ').trim();
-    const instagramOrLink = String(body?.instagram_or_link || '').trim();
-    const contactEmail = String(body?.contact_email || '').replace(/[\r\n]+/g, '').trim();
+    if (!isAllowedRequestOrigin(request)) {
+      return NextResponse.json(
+        { ok: false, sent: false, reason: 'forbidden_origin' },
+        { status: 403, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    const clientIp = getClientIp(request);
+    const rate = checkRateLimit('studio_request_notify', clientIp, {
+      limit: 5,
+      windowMs: 10 * 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { ok: false, sent: false, reason: 'rate_limited' },
+        {
+          status: 429,
+          headers: {
+            ...NO_STORE_HEADERS,
+            'Retry-After': String(rate.retryAfterSec),
+          },
+        }
+      );
+    }
+
+    const contentLength = Number(request.headers.get('content-length') || 0);
+    if (contentLength > MAX_BODY_BYTES) {
+      return NextResponse.json(
+        { ok: false, sent: false, reason: 'payload_too_large' },
+        { status: 413, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    const rawText = await request.text().catch(() => '');
+    if (rawText.length > MAX_BODY_BYTES) {
+      return NextResponse.json(
+        { ok: false, sent: false, reason: 'payload_too_large' },
+        { status: 413, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    let body = {};
+    try {
+      body = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      body = {};
+    }
+
+    const studioName = String(body?.studio_name || '')
+      .replace(/[\r\n]+/g, ' ')
+      .trim()
+      .slice(0, 120);
+    const zone = String(body?.zone || '')
+      .replace(/[\r\n]+/g, ' ')
+      .trim()
+      .slice(0, 80);
+    const instagramOrLink = String(body?.instagram_or_link || '')
+      .trim()
+      .slice(0, 200);
+    const contactEmail = String(body?.contact_email || '')
+      .replace(/[\r\n]+/g, '')
+      .trim()
+      .slice(0, 160);
     const hasValidReplyEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail);
 
     if (!studioName) {
-      return NextResponse.json({ ok: true, sent: false, reason: 'missing_studio_name' }, { status: 200 });
+      return NextResponse.json(
+        { ok: true, sent: false, reason: 'missing_studio_name' },
+        { status: 200, headers: NO_STORE_HEADERS }
+      );
     }
 
     const apiKey = process.env.RESEND_API_KEY;
     if (!apiKey) {
-      return NextResponse.json({ ok: true, sent: false, reason: 'missing_api_key' }, { status: 200 });
+      return NextResponse.json(
+        { ok: true, sent: false, reason: 'missing_api_key' },
+        { status: 200, headers: NO_STORE_HEADERS }
+      );
     }
 
     const adminUrl = 'https://orzaguide.com/admin';
@@ -135,11 +207,20 @@ export async function POST(request) {
     });
 
     if (!resendResponse.ok) {
-      return NextResponse.json({ ok: true, sent: false, reason: 'resend_error' }, { status: 200 });
+      return NextResponse.json(
+        { ok: true, sent: false, reason: 'resend_error' },
+        { status: 200, headers: NO_STORE_HEADERS }
+      );
     }
 
-    return NextResponse.json({ ok: true, sent: true }, { status: 200 });
+    return NextResponse.json(
+      { ok: true, sent: true },
+      { status: 200, headers: NO_STORE_HEADERS }
+    );
   } catch {
-    return NextResponse.json({ ok: true, sent: false, reason: 'unexpected_error' }, { status: 200 });
+    return NextResponse.json(
+      { ok: true, sent: false, reason: 'unexpected_error' },
+      { status: 200, headers: NO_STORE_HEADERS }
+    );
   }
 }

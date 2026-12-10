@@ -1,5 +1,12 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import {
+  isAllowedRequestOrigin,
+  getClientIp,
+  checkRateLimit,
+} from '../../../../lib/security';
+
+const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' };
 
 function isSkippableSchemaError(error) {
   if (!error) return false;
@@ -49,6 +56,31 @@ async function safeUpdateResilient(supabaseAdmin, table, column, value, payload)
 
 export async function POST(request) {
   try {
+    if (!isAllowedRequestOrigin(request)) {
+      return NextResponse.json(
+        { error: 'Origen no autorizado.' },
+        { status: 403, headers: NO_STORE_HEADERS }
+      );
+    }
+
+    const clientIp = getClientIp(request);
+    const rate = checkRateLimit('account_delete', clientIp, {
+      limit: 5,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: 'Demasiados intentos. Intenta de nuevo en unos minutos.' },
+        {
+          status: 429,
+          headers: {
+            ...NO_STORE_HEADERS,
+            'Retry-After': String(rate.retryAfterSec),
+          },
+        }
+      );
+    }
+
     const authHeader =
       request.headers.get('authorization') ||
       request.headers.get('Authorization') ||
@@ -56,10 +88,14 @@ export async function POST(request) {
     const match = authHeader.match(/^Bearer\s+(.+)$/i);
     const accessToken = match ? match[1].trim() : '';
 
-    if (!accessToken) {
+    if (
+      !accessToken ||
+      accessToken.length > 4096 ||
+      accessToken.split('.').length !== 3
+    ) {
       return NextResponse.json(
         { error: 'Se requiere autenticación para eliminar la cuenta.' },
-        { status: 401 }
+        { status: 401, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -69,7 +105,7 @@ export async function POST(request) {
     if (!supabaseUrl || !serviceRoleKey) {
       return NextResponse.json(
         { error: 'Servicio de eliminación no configurado en el servidor.' },
-        { status: 500 }
+        { status: 500, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -89,7 +125,7 @@ export async function POST(request) {
     if (authError || !user?.id) {
       return NextResponse.json(
         { error: 'Sesión inválida o expirada.' },
-        { status: 401 }
+        { status: 401, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -160,15 +196,15 @@ export async function POST(request) {
     if (deleteUserError) {
       return NextResponse.json(
         { error: 'No se pudo completar la eliminación de la cuenta.' },
-        { status: 500 }
+        { status: 500, headers: NO_STORE_HEADERS }
       );
     }
 
-    return NextResponse.json({ ok: true }, { status: 200 });
+    return NextResponse.json({ ok: true }, { status: 200, headers: NO_STORE_HEADERS });
   } catch {
     return NextResponse.json(
       { error: 'Error inesperado al eliminar la cuenta.' },
-      { status: 500 }
+      { status: 500, headers: NO_STORE_HEADERS }
     );
   }
 }

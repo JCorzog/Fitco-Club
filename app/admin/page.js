@@ -9,6 +9,7 @@ import {
   normalizeInstagramHandle,
 } from '../../lib/monetization';
 import { matchesSearchTokens } from '../../lib/search';
+import { sanitizePostgrestSearchTerm } from '../../lib/security';
 import OrzaBrandLink from '../../components/OrzaBrandLink';
 import {
   ArrowLeft,
@@ -424,7 +425,7 @@ export default function AdminPage() {
 
   async function handleSearchUsers(e) {
     e.preventDefault();
-    const q = userSearchQuery.trim();
+    const q = sanitizePostgrestSearchTerm(userSearchQuery);
     if (!q) {
       setSearchedUsers(null);
       return;

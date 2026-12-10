@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
 import { canSeeDemoStudios } from '../../lib/monetization';
+import { readLocalStorageArray } from '../../lib/security';
 import { useOrzaLang, UI_COPY } from '../../lib/i18n';
 import OrzaBrandLink from '../../components/OrzaBrandLink';
 import LangToggle from '../../components/LangToggle';
@@ -56,7 +57,7 @@ export default function Top4Page() {
 
   async function loadTop4() {
     setLoading(true);
-    let saved = JSON.parse(localStorage.getItem('fitco_top4') || '[]');
+    let saved = readLocalStorageArray('fitco_top4');
 
     const {
       data: { session },
@@ -124,7 +125,7 @@ export default function Top4Page() {
   }, []);
 
   async function removeFromTop4(id) {
-    const saved = JSON.parse(localStorage.getItem('fitco_top4') || '[]');
+    const saved = readLocalStorageArray('fitco_top4');
     const updated = saved.filter((item) => item !== id);
 
     localStorage.setItem('fitco_top4', JSON.stringify(updated));

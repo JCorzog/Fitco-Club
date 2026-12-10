@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '../../lib/supabase';
 import { useOrzaLang, UI_COPY } from '../../lib/i18n';
@@ -18,11 +18,36 @@ export default function ResetPasswordPage() {
   const [success, setSuccess] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    let active = true;
+    const { data: authSub } = supabase.auth.onAuthStateChange((event) => {
+      if (active && event === 'PASSWORD_RECOVERY') {
+        setError('');
+      }
+    });
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (!active) return;
+      const hasRecoveryHash =
+        typeof window !== 'undefined' &&
+        (window.location.hash.includes('access_token=') ||
+          window.location.search.includes('code='));
+      if (!data?.session && !hasRecoveryHash) {
+        setError(t.expiredError);
+      }
+    });
+
+    return () => {
+      active = false;
+      authSub?.subscription?.unsubscribe();
+    };
+  }, [t.expiredError]);
+
   const handleUpdatePassword = async (e) => {
     e.preventDefault();
     setError('');
 
-    if (password.length < 8) {
+    if (password.trim().length < 8) {
       setError(t.minLenError);
       return;
     }

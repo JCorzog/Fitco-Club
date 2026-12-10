@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { supabase } from '../../../lib/supabase';
 import { useOrzaLang, UI_COPY } from '../../../lib/i18n';
 import { SITE_EMAILS } from '../../../lib/constants';
+import { readLocalStorageArray } from '../../../lib/security';
 import StudioLogo from '../../../components/StudioLogo';
 import LangToggle from '../../../components/LangToggle';
 import BottomNav from '../../../components/BottomNav';
@@ -333,7 +334,7 @@ export default function StudioDetail() {
       .single();
 
     if (studioData) {
-      let savedTop4 = JSON.parse(localStorage.getItem('fitco_top4') || '[]');
+      let savedTop4 = readLocalStorageArray('fitco_top4');
 
       const [sessionRes, reviewsRes, coachesRes, promosRes, spotNewsRes] =
         await Promise.all([
@@ -752,7 +753,7 @@ export default function StudioDetail() {
 
   async function toggleTop4() {
     if (!studio) return;
-    const saved = JSON.parse(localStorage.getItem('fitco_top4') || '[]');
+    const saved = readLocalStorageArray('fitco_top4');
     let updated;
 
     if (saved.includes(studio.id)) {
